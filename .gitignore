@@ -1,0 +1,14 @@
+node_modules/
+RelayRoom-*-Windows/
+RelayRoom-*-Windows.zip
+release-*/
+*.private.pem
+*.key
+.env
+.env.*
+*.log
+*.tmp
+*.part
+workspace.json
+account/
+updates/

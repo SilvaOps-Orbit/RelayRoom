@@ -1,0 +1,6 @@
+{
+  "feedUrl": "https://github.com/SilvaOps-Orbit/RelayRoom/releases/latest/download/latest.json",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA+48dQW8ai4iklIRVUU/s+ZJxXe2c3FzWwu90ZKhu1go=\n-----END PUBLIC KEY-----",
+  "auto": true,
+  "installOnExit": true
+}

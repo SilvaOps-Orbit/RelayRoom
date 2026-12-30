@@ -1,0 +1,13 @@
+{
+  "name": "relay-room",
+  "version": "2.2.0",
+  "description": "A desktop workspace for cloud AI collaboration",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}
