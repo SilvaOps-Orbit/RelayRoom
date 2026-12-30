@@ -148,6 +148,11 @@ if (instanceLock) app.whenReady().then(() => {
     }
     return publicState();
   });
+  handle('queue-start-now', ({ id, providerId }) => {
+    if (providerId && !state.providers.some(p => p.id === providerId && p.enabled && p.key && p.model))
+      throw new Error('Choose a connected provider.');
+    queue.startNow(id, providerId); return publicState();
+  });
   handle('queue-settings', value => {
     state.queueSettings = queueSettings(value); save(); queue.schedule(); queueChanged(); return publicState();
   });

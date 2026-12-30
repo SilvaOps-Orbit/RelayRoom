@@ -102,7 +102,7 @@ function render() {
     window.relay.releaseContext([b.dataset.removeFile]); attached = attached.filter(f => f.id !== b.dataset.removeFile); render();
   });
   $('send').innerHTML = running ? 'Queuing…' : 'Queue task <span>↑</span>';
-  $('send').disabled = running || !!state.jobs?.some(j => j.sessionId === current && ['queued','running','waiting'].includes(j.status));
+  $('send').disabled = running;
   const banner = demo ? '<div class="demo-banner"><span>Demo mode · Responses are simulated. No API calls are made.</span><button class="link-btn" id="exit-demo">Exit demo</button></div>' : '';
   if (page === 'queue') { renderQueue(); return; }
   if (page === 'workflow') { renderWorkflow(); return; }
@@ -259,12 +259,14 @@ $('compose').onsubmit = async e => {
   if (!selected.size) { toast('Connect or select a provider first.'); openSettings(); return; }
   running = true;
   try {
-    if (!current) { state = await window.relay.newSession(); current = state.sessions[0].id; }
+    const busy = state.jobs?.some(j => j.sessionId === current && ['queued','running','waiting'].includes(j.status));
+    if (!current || busy) { state = await window.relay.newSession(); current = state.sessions[0].id; }
+    const submittedSession = current;
     const fileIds = attached.map(f => f.id);
     state = await window.relay.run({ sessionId:current, prompt, ids:[...selected], demo, attachmentIds:fileIds });
     $('prompt').value = '';
     await window.relay.releaseContext(fileIds); attached = attached.filter(f => !fileIds.includes(f.id));
-    toast('Task added to queue.');
+    toast(busy ? 'New prompt added as a separate queued conversation.' : 'Task added to queue.');
   } catch (e) { toast(e.message); state = await window.relay.state(); }
   finally { running = false; pending = null; render(); $('viewport').scrollTop = $('viewport').scrollHeight; }
 };

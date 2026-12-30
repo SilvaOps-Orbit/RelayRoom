@@ -22,3 +22,7 @@ The default **Ask me** policy pauses a task when a provider reports exhausted qu
 Temporary rate limits can resume after the provider's retry time under Ask or automatic fallback. Hard quota exhaustion requires **Tokens refreshed** after you restore access. Under Hold until available, use **Tokens refreshed** to resume manually. If all providers are limited, the task waits. Provider APIs do not always expose remaining credits or reset times, so limit detection depends on their error responses.
 
 Queued work and checkpoints are stored locally. Running tasks are requeued when the app restarts. A request interrupted during shutdown may need to be sent again. Review AI outputs and proposed changes before applying them.
+
+## Start a prompt immediately
+
+Send another prompt while a conversation is pending to create a separate queued conversation. In Task queue, select a provider and choose Start now to prioritize that prompt. This overrides serial and per-project scheduling up to four active tasks. Provider requests still respect quota and the one-request-per-provider limit.

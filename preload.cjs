@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('relay', {
   state: () => ipcRenderer.invoke('state'),
   queueTask: id => ipcRenderer.invoke('queue-task', id),
+  queueStartNow: args => ipcRenderer.invoke('queue-start-now', args),
   queueAction: args => ipcRenderer.invoke('queue-action', args),
   queueSettings: args => ipcRenderer.invoke('queue-settings', args),
   settings: s => ipcRenderer.invoke('settings', s),

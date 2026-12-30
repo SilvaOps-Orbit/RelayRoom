@@ -48,11 +48,11 @@ class JobQueue {
     }
     const cfg = queueSettings(this.state.queueSettings);
     const max = cfg.mode === 'parallel' ? cfg.maxJobs : 1;
-    for (const job of this.state.jobs) {
-      if (this.running.size >= max) break;
+    for (const job of [...this.state.jobs].sort((a,b) => Number(!!b.priority) - Number(!!a.priority))) {
+      if (this.running.size >= (job.priority ? 4 : max)) continue;
       if (job.status !== 'queued' || this.running.has(job.id) || this.state.heldProjects.includes(job.projectId)) continue;
       const count = [...this.running.values()].filter(r => r.job.projectId === job.projectId).length;
-      if (count >= cfg.perProject) continue;
+      if (!job.priority && count >= cfg.perProject) continue;
       const controller = new AbortController();
       job.status = 'running'; delete job.message;
       this.running.set(job.id, { job, controller }); changed = true;
@@ -80,6 +80,14 @@ class JobQueue {
   available(id) {
     const limit = this.state.providerLimits[id];
     return !limit || (limit.until && limit.until <= this.now());
+  }
+  startNow(id, providerId) {
+    const job = this.state.jobs.find(j => j.id === id);
+    if (!job || !['queued','waiting'].includes(job.status)) throw new Error('Task cannot be started now.');
+    if (this.state.heldProjects.includes(job.projectId)) throw new Error('Resume the project first.');
+    if (providerId) { job.providerIds = [providerId]; job.allowFallback = false; }
+    job.priority = true; job.status = 'queued'; delete job.autoResumeAt; delete job.message;
+    this.update(); this.schedule();
   }
   action(action, id) {
     if (action === 'hold-project' || action === 'hold-all') {

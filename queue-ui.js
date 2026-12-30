@@ -53,11 +53,22 @@ function renderQueueJobs() {
     '<div class="section-head"><h2>Tasks</h2></div><div class="panel queue-list">' +
     ([...activeJobs, ...recent].map(j => {
       const chat = state.sessions.find(s => s.id === j.sessionId);
+      const busyIds = new Set(jobs.filter(x => x.status === 'running').flatMap(x => x.providerIds || []));
+      const options = state.providers.filter(p => p.enabled && p.hasKey && p.model && !state.providerLimits?.[p.id])
+        .map(p => '<option value="' + p.id + '">' + esc(p.name) + (busyIds.has(p.id) ? ' · busy' : ' · available') + '</option>').join('');
+      const immediate = ['queued','waiting'].includes(j.status) ?
+        '<div class="tool-actions"><select data-start-provider="' + j.id + '"><option value="">Original team</option>' + options +
+        '</select><button class="send" data-start-now="' + j.id + '">Start now</button></div>' : '';
       const controls = (['waiting','failed'].includes(j.status) ? queueButton('retry', j.id, 'Retry') + queueButton('use-others', j.id, 'Use other providers') : '') +
         (!['completed','cancelled','failed'].includes(j.status) ? queueButton('cancel', j.id, 'Cancel') : '');
       return '<div class="queue-task"><div><strong>' + esc(chat?.title || 'Conversation') + '</strong><span class="pill">' + esc(j.status) + '</span></div>' +
-        '<p class="muted">' + esc(projectName(j.projectId)) + (j.message ? ' · ' + esc(j.message) : '') + '</p><div class="tool-actions">' + controls + '</div></div>';
+        '<p class="muted">' + esc(projectName(j.projectId)) + (j.message ? ' · ' + esc(j.message) : '') + '</p><div class="tool-actions">' + controls + '</div>' + immediate + '</div>';
     }).join('') || '<p class="muted">Send a chat message to queue a task.</p>') + '</div>';
+  el.querySelectorAll('[data-start-now]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.startNow, providerId = el.querySelector('[data-start-provider="' + id + '"]').value;
+    try { state = await window.relay.queueStartNow({ id, providerId }); renderQueueJobs(); toast('Task prioritized.'); }
+    catch (e) { toast(e.message); }
+  });
   el.querySelectorAll('[data-queue-action]').forEach(b => b.onclick = () => queueAction(b.dataset.queueAction, b.dataset.id));
 }
 $('queue-nav').onclick = () => { page = 'queue'; render(); $('viewport').scrollTop = 0; };
