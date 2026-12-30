@@ -115,7 +115,7 @@ function registerFeatures(handle, getState, save, getWin) {
       }
     } else if (action === 'accent-reset') p.accent = '#176e5d';
     else throw new Error('Unknown workspace action.');
-    save(); return publicWorkspace();
+    save(action === 'pin' ? { sessions:[{ id:data.id, fromTurn:null }] } : {}); return publicWorkspace();
   });
   handle('workspace-public', publicWorkspace);
   handle('explore', async ({ file } = {}) => {
@@ -251,7 +251,7 @@ function registerFeatures(handle, getState, save, getWin) {
         state().sessions.push({ id: randomUUID(), projectId: next.id, title: boundedText(chat.title, 80), turns, created: new Date().toISOString() });
       }
     }
-    save(); return true;
+    save({ allSessions:true }); return true;
   });
   app.on('before-quit', () => { terminal?.kill(); });
   return { publicWorkspace, notify: () => {

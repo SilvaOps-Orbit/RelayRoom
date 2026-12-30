@@ -9,6 +9,10 @@ const { ensureWorkspace, activeProject, usageLedger, routeProviders, scopedFile 
 const { registerFeatures } = require('./features.cjs');
 const { registerUpdater } = require('./updater.cjs');
 const { registerAccount } = require('./account.cjs');
+const { WorkspaceStore } = require('./workspace-store.cjs');
+let store;
+const encryptedKeys = new Map();
+const lockedKeys = new Map();
 
 app.setName('Relay Room');
 let win, state, active, features;
@@ -27,31 +31,41 @@ const initial = () => ({
   providers: DEFAULTS.map(p => ({ ...p, enabled: p.id !== 'custom', key: '', baseUrl: '' })),
   leadId: 'openai', review: true, instructions: '', sessions: [], workflow: defaultWorkflow()
 });
-function save() {
-  const file = path.join(app.getPath('userData'), 'workspace.json');
-  const disk = { ...state, providers: state.providers.map(({ key, ...p }) => ({
-    ...p, encryptedKey: key ? safeStorage.encryptString(key).toString('base64') : ''
-  })) };
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file + '.tmp', JSON.stringify(disk, null, 2), { mode: 0o600 });
-  fs.renameSync(file + '.tmp', file);
-  const backups = path.join(path.dirname(file), 'backups');
-  fs.mkdirSync(backups, { recursive: true });
-  const daily = path.join(backups, 'workspace-' + new Date().toISOString().slice(0, 10) + '.json');
-  if (!fs.existsSync(daily)) fs.copyFileSync(file, daily);
+function save(changes = {}) {
+  const disk = { ...state, providers: state.providers.map(({ key, ...p }) => {
+    let encryptedKey = lockedKeys.get(p.id) || '';
+    if (key) {
+      if (!encryptedKeys.has(key)) encryptedKeys.set(key, safeStorage.encryptString(key).toString('base64'));
+      encryptedKey = encryptedKeys.get(key);
+    }
+    return { ...p, encryptedKey };
+  }) };
+  store.save(disk, changes);
 }
 function load() {
   state = initial();
-  const file = path.join(app.getPath('userData'), 'workspace.json');
-  if (!fs.existsSync(file)) return;
+  const directory = app.getPath('userData');
   try {
-    const disk = JSON.parse(fs.readFileSync(file, 'utf8'));
-    state = { ...state, ...disk, providers: disk.providers.map(({ encryptedKey, ...p }) => {
+    store = new WorkspaceStore(directory);
+    let disk = store.load();
+    const legacy = path.join(directory, 'workspace.json');
+    if (!disk && fs.existsSync(legacy)) {
+      disk = JSON.parse(fs.readFileSync(legacy, 'utf8'));
+      if (!Array.isArray(disk.providers) || !Array.isArray(disk.sessions)) throw new Error('Invalid legacy workspace.');
+      // Commit the complete migration before using it. The original JSON stays untouched.
+      ensureWorkspace(disk);
+      store.save(disk, { allSessions:true });
+    }
+    if (disk) state = { ...state, ...disk, providers:disk.providers.map(({ encryptedKey, ...p }) => {
       let key = '';
-      try { if (encryptedKey) key = safeStorage.decryptString(Buffer.from(encryptedKey, 'base64')); } catch {}
+      try { if (encryptedKey) { key = safeStorage.decryptString(Buffer.from(encryptedKey, 'base64')); encryptedKeys.set(key, encryptedKey); } } catch { lockedKeys.set(p.id, encryptedKey); }
       return { ...p, key };
     }) };
-  } catch { /* Keep a usable workspace if the saved file is invalid. */ }
+    return true;
+  } catch (e) {
+    dialog.showErrorBox('Workspace could not be opened', 'Your existing data has been left in place. ' + e.message);
+    return false;
+  }
 }
 function publicState() {
   ensureWorkspace(state);
@@ -74,7 +88,7 @@ function handle(name, fn) {
   });
 }
 if (instanceLock) app.whenReady().then(() => {
-  load();
+  if (!load()) { app.quit(); return; }
   ensureWorkspace(state);
   features = registerFeatures(handle, () => state, save, () => win);
   registerUpdater({ app, handle, getWin: () => win, isBusy: () => !!active, dialog });
@@ -85,6 +99,7 @@ if (instanceLock) app.whenReady().then(() => {
     const next = state.providers.map(p => {
       const s = settings.providers?.find(x => x.id === p.id);
       if (!s) return p;
+      if (s.clearKey || (typeof s.key === 'string' && s.key.trim())) lockedKeys.delete(p.id);
       const key = s.clearKey ? '' : (typeof s.key === 'string' && s.key.trim() ? s.key.trim() : p.key);
       if (key && (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')))
         throw new Error('Secure key storage is unavailable on this device.');
@@ -102,11 +117,11 @@ if (instanceLock) app.whenReady().then(() => {
   });
   handle('new-session', () => {
     const session = { id: randomUUID(), projectId: activeProject(state).id, title: 'New conversation', created: new Date().toISOString(), turns: [] };
-    state.sessions.unshift(session); save(); return publicState();
+    state.sessions.unshift(session); save({ sessions:[{ id:session.id, newSession:true }] }); return publicState();
   });
   handle('delete-session', id => {
     if (active) throw new Error('Stop the current run first.');
-    state.sessions = state.sessions.filter(s => s.id !== id); save(); return publicState();
+    state.sessions = state.sessions.filter(s => s.id !== id); save({ deleted:[id] }); return publicState();
   });
   handle('cancel', () => { active?.abort(); });
   handle('run', async ({ sessionId, prompt, ids, demo, attachmentIds = [] }) => {
@@ -124,8 +139,9 @@ if (instanceLock) app.whenReady().then(() => {
     if (session.title === 'New conversation') session.title = prompt.trim().slice(0, 48);
     active = new AbortController();
     const emit = event => { turn.timeline.push({ ...event, time: new Date().toISOString() }); if (win && !win.isDestroyed()) win.webContents.send('progress', event); };
+    const saveTurn = () => save({ sessions:[{ id:session.id, fromTurn:session.turns.length - 1 }] });
     try {
-      save();
+      saveTurn();
       const call = demo ? async (p, task) => {
         await new Promise(r => setTimeout(r, 650));
         if (active.signal.aborted) throw new Error('Run stopped.');
@@ -147,7 +163,7 @@ if (instanceLock) app.whenReady().then(() => {
     } catch (e) {
       turn.error = active.signal.aborted ? 'Run stopped.' : (e.message || 'Run failed.');
     } finally {
-      active = null; save(); features.notify();
+      active = null; saveTurn(); features.notify();
     }
     return publicState();
   });
@@ -299,4 +315,5 @@ if (instanceLock) app.whenReady().then(() => {
   });
   createWindow();
 });
+app.on('will-quit', () => { store?.close(); });
 app.on('window-all-closed', () => { active?.abort(); bridge?.server.close(); app.quit(); });

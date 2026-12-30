@@ -1,6 +1,6 @@
 # Relay Room
 
-**Work in progress · Windows desktop application · v2.2.0**
+**Work in progress · Windows desktop application · v2.3.0**
 
 Relay Room brings cloud AI assistants into one desktop workspace for planning, drafting, reviewing and combining work. Built by [EchoOps](https://github.com/SilvaOps-Orbit) to increase productivity and consolidate AI tools.
 
@@ -89,6 +89,10 @@ The local bridge binds to loopback while enabled and uses a temporary pairing to
 ## Release downloads
 
 Get the latest Windows x64 portable build from [GitHub Releases](https://github.com/SilvaOps-Orbit/RelayRoom/releases/latest). Extract the entire ZIP before launching `RelayRoom.exe`. The app checks the signed release channel at startup and periodically, and can install verified updates when it closes.
+
+## Storage
+
+Chats are saved incrementally in SQLite and project memory is stored separately. Existing JSON workspaces migrate automatically, with the original retained. See the [storage guide](docs/STORAGE.md) for backups and limitations.
 
 ## Privacy and costs
 
