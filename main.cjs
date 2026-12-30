@@ -10,12 +10,15 @@ const { registerFeatures } = require('./features.cjs');
 const { registerUpdater } = require('./updater.cjs');
 const { registerAccount } = require('./account.cjs');
 const { WorkspaceStore } = require('./workspace-store.cjs');
+const { JobQueue, queueSettings } = require('./job-queue.cjs');
+const { createRunner } = require('./queue-runner.cjs');
 let store;
 const encryptedKeys = new Map();
 const lockedKeys = new Map();
 
 app.setName('Relay Room');
-let win, state, active, features;
+let win, state, features, queue, runner;
+function queueChanged() { if (win && !win.isDestroyed()) win.webContents.send('queue-changed'); }
 const instanceLock = app.requestSingleInstanceLock();
 if (!instanceLock) app.quit();
 app.on('second-instance', () => {
@@ -69,7 +72,10 @@ function load() {
 }
 function publicState() {
   ensureWorkspace(state);
-  return { ...state, workspace2: features.publicWorkspace(), providers: state.providers.map(({ key, ...p }) => ({ ...p, hasKey: !!key })) };
+  return { ...state,
+    jobs:(state.jobs || []).map(({ request, ...j }) => j),
+    sessions:state.sessions.map(s => ({ ...s, turns:s.turns.map(({ _checkpoint, ...t }) => t) })),
+    workspace2: features.publicWorkspace(), providers: state.providers.map(({ key, ...p }) => ({ ...p, hasKey: !!key })) };
 }
 function createWindow() {
   win = new BrowserWindow({
@@ -91,11 +97,15 @@ if (instanceLock) app.whenReady().then(() => {
   if (!load()) { app.quit(); return; }
   ensureWorkspace(state);
   features = registerFeatures(handle, () => state, save, () => win);
-  registerUpdater({ app, handle, getWin: () => win, isBusy: () => !!active, dialog });
+  queue = new JobQueue(state, { execute:(...args) => runner(...args), save:() => save(), changed:queueChanged });
+  runner = createRunner({ state, getQueue:() => queue, save, emit:event => {
+    if (win && !win.isDestroyed()) win.webContents.send('progress', event);
+  } });
+  registerUpdater({ app, handle, getWin: () => win, isBusy: () => !!queue.running.size, dialog });
   registerAccount({ app, handle, getWin: () => win, safeStorage, shell });
   handle('state', publicState);
   handle('settings', settings => {
-    if (active) throw new Error('Stop the current run before changing settings.');
+    if (queue.running.size) throw new Error('Hold running projects before changing provider settings.');
     const next = state.providers.map(p => {
       const s = settings.providers?.find(x => x.id === p.id);
       if (!s) return p;
@@ -120,52 +130,66 @@ if (instanceLock) app.whenReady().then(() => {
     state.sessions.unshift(session); save({ sessions:[{ id:session.id, newSession:true }] }); return publicState();
   });
   handle('delete-session', id => {
-    if (active) throw new Error('Stop the current run first.');
+    if (queue.hasSession(id)) throw new Error('Cancel the pending task before deleting this conversation.');
+    state.jobs = state.jobs.filter(j => j.sessionId !== id);
     state.sessions = state.sessions.filter(s => s.id !== id); save({ deleted:[id] }); return publicState();
   });
-  handle('cancel', () => { active?.abort(); });
-  handle('run', async ({ sessionId, prompt, ids, demo, attachmentIds = [] }) => {
-    if (active) throw new Error('A run is already in progress.');
-    const session = state.sessions.find(s => s.id === sessionId);
-    if (!session || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 30000) throw new Error('Invalid conversation or prompt.');
-    const providers = routeProviders(state.providers.filter(p => Array.isArray(ids) && ids.includes(p.id) && p.enabled && (demo || (p.key && p.model))), prompt, activeProject(state));
-    if (!providers.length) throw new Error('Select at least one configured provider.');
-    const history = session.turns.filter(t => !!t.demo === !!demo).slice(-6).map(t => ({ user: t.prompt, assistant: t.final?.text || t.drafts?.filter(d => d.text).map(d => d.text).join('\n') || '' }));
-    const files = (Array.isArray(attachmentIds) ? attachmentIds : []).slice(0, 8).map(id => attachments.get(id)).filter(Boolean);
-    const request = files.length ? JSON.stringify({ request: prompt.trim(), attachedFiles: files.map(({ name, text }) => ({ name, text })) }) : prompt.trim();
-    const p = activeProject(state);
-    const turn = { id: randomUUID(), prompt: prompt.trim(), files: files.map(f => f.name), routedTo: providers.map(p => p.id), targets: files.filter(f => f.target?.kind === 'studio').map(f => ({ ...f.target, text: f.text })), timeline: [], created: new Date().toISOString(), demo: !!demo, drafts: [], reviews: [], final: null };
-    session.turns.push(turn);
-    if (session.title === 'New conversation') session.title = prompt.trim().slice(0, 48);
-    active = new AbortController();
-    const emit = event => { turn.timeline.push({ ...event, time: new Date().toISOString() }); if (win && !win.isDestroyed()) win.webContents.send('progress', event); };
-    const saveTurn = () => save({ sessions:[{ id:session.id, fromTurn:session.turns.length - 1 }] });
-    try {
-      saveTurn();
-      const call = demo ? async (p, task) => {
-        await new Promise(r => setTimeout(r, 650));
-        if (active.signal.aborted) throw new Error('Run stopped.');
-        if (task.includes('Synthesize')) return 'Demo synthesis — the team has combined the proposed approaches. Connect API keys in Settings for real model responses.';
-        if (task.includes('Review')) return p.name + ' demo review: verify assumptions and add a concrete example.';
-        return p.name + ' demo draft: break the request into clear steps, check assumptions, and validate the result.';
-      } : undefined;
-      const ledger = usageLedger(p);
-      const meteredCall = async (provider, instruction, content, signal) => {
-        const finish = ledger.reserve(provider, instruction + content);
-        let usage;
-        try { return await ask(provider, instruction, content, signal, fetch, u => { usage = u; }); }
-        finally { finish(usage, !usage); }
-      };
-      const instructions = [state.instructions, p.memory && 'Project memory:\n' + p.memory].filter(Boolean).join('\n');
-      const result = await collaborate({ providers, leadId: state.leadId, prompt: request, history, review: state.review, instructions,
-        roles: p.roles, roleNotes: p.roleNotes, delegation: p.delegation, reviewRounds: p.reviewRounds, signal: active.signal, emit, call: call || meteredCall });
-      Object.assign(turn, result);
-    } catch (e) {
-      turn.error = active.signal.aborted ? 'Run stopped.' : (e.message || 'Run failed.');
-    } finally {
-      active = null; saveTurn(); features.notify();
+  handle('queue-action', ({ action, id }) => {
+    const projectAction = ['hold-project','resume-project'].includes(action);
+    if (projectAction && !state.workspace2.projects.some(p => p.id === id)) throw new Error('Project not found.');
+    if (action === 'tokens-refreshed' && !state.providers.some(p => p.id === id)) throw new Error('Provider not found.');
+    if (!['hold-project','resume-project','hold-all','resume-all','tokens-refreshed','cancel','retry','use-others'].includes(action)) throw new Error('Unknown queue action.');
+    const job = action === 'cancel' ? state.jobs.find(j => j.id === id) : null;
+    queue.action(action, id);
+    if (job?.status === 'cancelled') {
+      const session = state.sessions.find(v => v.id === job.sessionId);
+      const index = session?.turns.findIndex(t => t.id === job.turnId);
+      if (index >= 0) { delete session.turns[index]._checkpoint; save({ sessions:[{ id:session.id, fromTurn:index }] }); }
     }
     return publicState();
+  });
+  handle('queue-settings', value => {
+    state.queueSettings = queueSettings(value); save(); queue.schedule(); queueChanged(); return publicState();
+  });
+  function enqueueTask({ sessionId, prompt, ids, demo, attachmentIds = [], taskId }) {
+    const session = state.sessions.find(s => s.id === sessionId);
+    if (!session || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 30000) throw new Error('Invalid conversation or prompt.');
+    if (queue.hasSession(sessionId)) throw new Error('This conversation already has a pending task.');
+    const p = state.workspace2.projects.find(x => x.id === session.projectId);
+    if (!p) throw new Error('Project not found.');
+    let providers = routeProviders(state.providers.filter(v => Array.isArray(ids) && ids.includes(v.id) && v.enabled && (demo || (v.key && v.model))), prompt, p);
+    if (state.queueSettings.economy === 'economy') providers = routeProviders(providers, prompt, { ...p, autoRoute:true });
+    if (!providers.length) throw new Error('Select at least one configured provider.');
+    if (state.jobs.filter(j => !['completed','failed','cancelled'].includes(j.status)).length >= 1000) throw new Error('The task queue is full.');
+    const files = (Array.isArray(attachmentIds) ? attachmentIds : []).slice(0, 8).map(id => attachments.get(id)).filter(Boolean);
+    const request = files.length ? JSON.stringify({ request:prompt.trim(), attachedFiles:files.map(({ name, text }) => ({ name, text })) }) : prompt.trim();
+    const turn = { id:randomUUID(), prompt:prompt.trim(), files:files.map(f => f.name), routedTo:providers.map(v => v.id),
+      targets:files.filter(f => f.target?.kind === 'studio').map(f => ({ ...f.target, text:f.text })), timeline:[],
+      created:new Date().toISOString(), demo:!!demo, drafts:[], reviews:[], final:null };
+    session.turns.push(turn);
+    if (session.title === 'New conversation') session.title = prompt.trim().slice(0, 48);
+    const job = queue.enqueue({ sessionId, projectId:p.id, turnId:turn.id, prompt:prompt.trim(), request,
+      providerIds:providers.map(v => v.id), demo:!!demo, taskId });
+    turn.jobId = job.id;
+    save({ sessions:[{ id:sessionId, fromTurn:session.turns.length - 1 }] });
+    queue.update(); queue.schedule();
+    return publicState();
+  }
+  handle('run', enqueueTask);
+  handle('queue-task', id => {
+    const p = activeProject(state), task = p.tasks.find(t => t.id === id);
+    if (!task) throw new Error('Task not found.');
+    if (state.jobs.some(j => j.taskId === id && ['queued','running','waiting'].includes(j.status)))
+      throw new Error('This task is already in the queue.');
+    const connected = state.providers.filter(v => v.enabled && v.key && v.model);
+    if (!connected.length) throw new Error('Connect a provider before queuing a task.');
+    if (state.jobs.filter(j => !['completed','failed','cancelled'].includes(j.status)).length >= 1000) throw new Error('The task queue is full.');
+    const session = { id:randomUUID(), projectId:p.id, title:'New conversation', created:new Date().toISOString(), turns:[] };
+    state.sessions.unshift(session);
+    save({ sessions:[{ id:session.id, newSession:true }] });
+    const ids = connected.some(v => v.id === task.assignee) ? [task.assignee] : connected.map(v => v.id);
+    enqueueTask({ sessionId:session.id, prompt:'Complete this project task: ' + task.text, ids, demo:false, taskId:id });
+    task.status = 'In progress'; save(); return publicState();
   });
   handle('export', async id => {
     const s = state.sessions.find(x => x.id === id);
@@ -314,6 +338,8 @@ if (instanceLock) app.whenReady().then(() => {
     fs.writeFileSync(r.filePath, code, 'utf8'); return true;
   });
   createWindow();
+  queue.schedule();
 });
 app.on('will-quit', () => { store?.close(); });
-app.on('window-all-closed', () => { active?.abort(); bridge?.server.close(); app.quit(); });
+app.on('before-quit', () => { queue?.stop(); });
+app.on('window-all-closed', () => { queue?.stop(); bridge?.server.close(); app.quit(); });

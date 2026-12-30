@@ -62,7 +62,7 @@ function usageLedger(project) {
       const price = project.prices[provider.id] || {};
       const known = Number.isFinite(price.input) && price.input > 0 && Number.isFinite(price.output) && price.output > 0;
       if (!known && project.budget > 0) throw new Error('Set input and output prices for ' + provider.name + ' before using a budget.');
-      const estimate = known ? (Buffer.byteLength(input, 'utf8') * price.input + 3000 * price.output) / 1000000 : 0;
+      const estimate = known ? (Buffer.byteLength(input, 'utf8') * price.input + (provider.maxOutputTokens || 3000) * price.output) / 1000000 : 0;
       const spent = project.usage.reduce((sum, u) => sum + (u.cost || 0), 0);
       if (project.budget > 0 && spent + reserved + estimate > project.budget) throw new Error('Project budget guard reached.');
       reserved += estimate;

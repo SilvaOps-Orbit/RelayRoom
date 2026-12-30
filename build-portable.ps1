@@ -10,7 +10,7 @@ Copy-Item -LiteralPath $dist -Destination $target -Recurse
 Rename-Item -LiteralPath (Join-Path $target 'electron.exe') -NewName 'RelayRoom.exe'
 $appDir = Join-Path $target 'resources/app'
 New-Item -ItemType Directory -Path $appDir | Out-Null
-foreach ($name in @('package.json','main.cjs','preload.cjs','providers.cjs','bridge.cjs','workspace.cjs','features.cjs','services.cjs','updater.cjs','update-core.cjs','update-channel.json','install-update.ps1','workspace-store.cjs','account.cjs','auth-core.cjs','auth-config.json','branding.json','account-ui.js','index.html','app.js','workspace-ui.js','updates-ui.js','style.css')) {
+foreach ($name in @('package.json','main.cjs','preload.cjs','providers.cjs','bridge.cjs','workspace.cjs','features.cjs','services.cjs','updater.cjs','update-core.cjs','update-channel.json','install-update.ps1','workspace-store.cjs','job-queue.cjs','queue-runner.cjs','token-policy.cjs','queue-ui.js','account.cjs','auth-core.cjs','auth-config.json','branding.json','account-ui.js','index.html','app.js','workspace-ui.js','updates-ui.js','style.css')) {
     Copy-Item -LiteralPath (Join-Path $root $name) -Destination $appDir
 }
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $target

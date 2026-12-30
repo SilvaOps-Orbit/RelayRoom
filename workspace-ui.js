@@ -57,7 +57,7 @@ function dashboard(p) {
       '<div class="task-column"><h3>' + status + '</h3>' + p.tasks.filter(t => t.status === status).map(t =>
         '<div class="task-card"><input class="task-text" data-id="' + t.id + '" value="' + esc(t.text) + '"><label>Status<select class="task-status" data-id="' + t.id + '">' +
         selectOptions(['Todo','In progress','Done'], t.status) + '</select></label><label>Assign to<select class="task-assignee" data-id="' + t.id + '">' + providerOptions(t.assignee) +
-        '</select></label><div class="tool-actions"><button class="text-link task-chat" data-id="' + t.id + '">Delegate in chat ↗</button><button class="text-link task-delete" data-id="' + t.id + '">Remove</button></div></div>'
+        '</select></label><div class="tool-actions"><button class="text-link task-queue" data-id="' + t.id + '">Queue task</button><button class="text-link task-chat" data-id="' + t.id + '">Delegate in chat ↗</button><button class="text-link task-delete" data-id="' + t.id + '">Remove</button></div></div>'
       ).join('') + '</div>').join('') + '</div><div class="step"><input id="task-new" placeholder="Add a task"><button class="outline" id="task-add">Add task</button></div>';
   $('save-memory').onclick = () => perform(() => configure({ memory: $('project-memory').value }), 'Memory saved.');
   const update = id => {
@@ -69,6 +69,11 @@ function dashboard(p) {
   document.querySelectorAll('.task-text,.task-status,.task-assignee').forEach(el => el.onchange = () => update(el.dataset.id));
   $('task-add').onclick = () => perform(() => feature('task-add', { text: $('task-new').value }));
   document.querySelectorAll('.task-delete').forEach(b => b.onclick = () => perform(() => feature('task-delete', { id: b.dataset.id })));
+  document.querySelectorAll('.task-queue').forEach(b => b.onclick = async () => {
+    try {
+      state = await window.relay.queueTask(b.dataset.id); page = 'queue'; render(); toast('Task added to queue.');
+    } catch (e) { toast(e.message); }
+  });
   document.querySelectorAll('.task-chat').forEach(b => b.onclick = () => perform(async () => {
     const t = p.tasks.find(t => t.id === b.dataset.id);
     await feature('task-update', { ...t, status: 'In progress' });

@@ -66,7 +66,7 @@ function turnHtml(t, index) {
     (t.files?.length ? '<div class="file-note">Attached · ' + esc(t.files.join(', ')) + '</div>' : '') +
     '<div class="result final"><div class="result-label">◆ Synthesis' + (t.final ? ' · ' + esc(provider(t.final.providerId).name) : '') + '</div>' +
     (t.routedTo ? '<div class="file-note">Team · ' + esc(t.routedTo.map(id => provider(id).name).join(', ')) + '</div>' : '') +
-    (t.final ? '<div class="result-text">' + format(t.final.text) + '</div>' : '<div class="error">' + esc(t.error || 'No synthesis available.') + '</div>') +
+    (t.final ? '<div class="result-text">' + format(t.final.text) + '</div>' : '<div class="error">' + esc(queueTurnMessage(t)) + '</div>') +
     entries('Independent drafts', t.drafts) + entries('Peer reviews', t.reviews) +
     blocks.map((_, i) => '<div class="code-actions"><button class="text-link save-code" data-turn="' + index + '" data-block="' + i + '">Save code ' + (i + 1) + ' ↓</button>' +
       '<button class="text-link propose-code" data-target="file" data-turn="' + index + '" data-block="' + i + '">Propose file edit</button>' +
@@ -79,7 +79,8 @@ function turnHtml(t, index) {
 function render() {
   if (!state) return;
   const s = session();
-  $('page-name').textContent = page === 'workflow' ? 'Workflow' : page === 'project' ? 'Project studio' : 'Collaboration';
+  $('page-name').textContent = page === 'queue' ? 'Task queue' : page === 'workflow' ? 'Workflow' : page === 'project' ? 'Project studio' : 'Collaboration';
+  $('queue-nav').classList.toggle('active', page === 'queue');
   $('workflow-nav').classList.toggle('active', page === 'workflow');
   $('project-nav').classList.toggle('active', page === 'project');
   document.querySelector('.composer-wrap').hidden = page !== 'chat';
@@ -100,8 +101,10 @@ function render() {
   $('attached').querySelectorAll('button').forEach(b => b.onclick = () => {
     window.relay.releaseContext([b.dataset.removeFile]); attached = attached.filter(f => f.id !== b.dataset.removeFile); render();
   });
-  $('send').innerHTML = running ? 'Stop ■' : 'Send <span>↑</span>';
+  $('send').innerHTML = running ? 'Queuing…' : 'Queue task <span>↑</span>';
+  $('send').disabled = running || !!state.jobs?.some(j => j.sessionId === current && ['queued','running','waiting'].includes(j.status));
   const banner = demo ? '<div class="demo-banner"><span>Demo mode · Responses are simulated. No API calls are made.</span><button class="link-btn" id="exit-demo">Exit demo</button></div>' : '';
+  if (page === 'queue') { renderQueue(); return; }
   if (page === 'workflow') { renderWorkflow(); return; }
   if (page === 'project') { renderProject(); return; }
   if (!s || !s.turns.length) {
@@ -250,21 +253,18 @@ $('delete').onclick = async () => {
 $('prompt').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('compose').requestSubmit(); } };
 $('compose').onsubmit = async e => {
   e.preventDefault();
-  if (running) { await window.relay.cancel(); return; }
+  if (running) return;
   const prompt = $('prompt').value.trim();
   if (!prompt) return;
   if (!selected.size) { toast('Connect or select a provider first.'); openSettings(); return; }
   running = true;
   try {
     if (!current) { state = await window.relay.newSession(); current = state.sessions[0].id; }
-    const s = session();
-    s.turns.push({ prompt, demo, files: attached.map(f => f.name), drafts: [], reviews: [] });
-    if (s.title === 'New conversation') s.title = prompt.slice(0, 48);
-    $('prompt').value = ''; pending = true; render();
-    $('viewport').scrollTop = $('viewport').scrollHeight;
     const fileIds = attached.map(f => f.id);
-    state = await window.relay.run({ sessionId: current, prompt, ids: [...selected], demo, attachmentIds: fileIds });
+    state = await window.relay.run({ sessionId:current, prompt, ids:[...selected], demo, attachmentIds:fileIds });
+    $('prompt').value = '';
     await window.relay.releaseContext(fileIds); attached = attached.filter(f => !fileIds.includes(f.id));
+    toast('Task added to queue.');
   } catch (e) { toast(e.message); state = await window.relay.state(); }
   finally { running = false; pending = null; render(); $('viewport').scrollTop = $('viewport').scrollHeight; }
 };

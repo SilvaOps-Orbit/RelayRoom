@@ -1,6 +1,6 @@
 # Relay Room
 
-**Work in progress · Windows desktop application · v2.3.0**
+**Work in progress · Windows desktop application · v2.4.0**
 
 Relay Room brings cloud AI assistants into one desktop workspace for planning, drafting, reviewing and combining work. Built by [EchoOps](https://github.com/SilvaOps-Orbit) to increase productivity and consolidate AI tools.
 
@@ -89,6 +89,10 @@ The local bridge binds to loopback while enabled and uses a temporary pairing to
 ## Release downloads
 
 Get the latest Windows x64 portable build from [GitHub Releases](https://github.com/SilvaOps-Orbit/RelayRoom/releases/latest). Extract the entire ZIP before launching `RelayRoom.exe`. The app checks the signed release channel at startup and periodically, and can install verified updates when it closes.
+
+## Task scheduling and token usage
+
+Use **Task queue** to choose serial or parallel execution, set per-project limits, and handle provider quotas. Queue tasks directly from the project dashboard or a chat. See the [queue guide](docs/QUEUE.md).
 
 ## Storage
 

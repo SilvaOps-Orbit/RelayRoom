@@ -1,6 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('relay', {
   state: () => ipcRenderer.invoke('state'),
+  queueTask: id => ipcRenderer.invoke('queue-task', id),
+  queueAction: args => ipcRenderer.invoke('queue-action', args),
+  queueSettings: args => ipcRenderer.invoke('queue-settings', args),
   settings: s => ipcRenderer.invoke('settings', s),
   newSession: () => ipcRenderer.invoke('new-session'),
   deleteSession: id => ipcRenderer.invoke('delete-session', id),
@@ -52,7 +55,7 @@ contextBridge.exposeInMainWorld('relay', {
     }
   },
   onEvent: (channel, fn) => {
-    if (!['terminal-output','workspace-changed'].includes(channel)) throw new Error('Invalid event');
+    if (!['terminal-output','workspace-changed','queue-changed'].includes(channel)) throw new Error('Invalid event');
     const listener = (_, data) => fn(data);
     ipcRenderer.on(channel, listener);
     return () => ipcRenderer.removeListener(channel, listener);

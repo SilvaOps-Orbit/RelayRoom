@@ -50,3 +50,13 @@ test('a failed transaction leaves the previous workspace intact', t => {
   assert.throws(() => store.save(bad, { sessions:[{ id:'a', fromTurn:1 }] }));
   assert.deepEqual(store.load(), s);
 });
+test('queue payloads are stored separately and removed after completion', t => {
+  const { store } = fixture(t), s = state();
+  s.jobs = [{ id:'job', status:'queued', request:'Large attachment' }];
+  store.save(s, { allSessions:true });
+  assert.equal(JSON.parse(store.getSettings.get().data).jobs[0].request, undefined);
+  assert.equal(store.load().jobs[0].request, 'Large attachment');
+  delete s.jobs[0].request; s.jobs[0].status = 'completed';
+  store.save(s);
+  assert.equal(store.getPayloads.all().length, 0);
+});
