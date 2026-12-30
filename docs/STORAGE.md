@@ -13,3 +13,7 @@ The first save each day creates a consistent SQLite snapshot in the `backups` fo
 Use **Project studio → Tools → Export backup** to create a portable JSON project backup. The import option adds projects to the current workspace. Exported project backups omit provider credentials.
 
 Close Relay Room before copying its user-data directory for a full backup. Include the database and any `workspace.sqlite-wal` and `workspace.sqlite-shm` files if present. Older app versions cannot read the SQLite database and may show the original, pre-migration JSON data.
+
+## API keys and updates
+
+Provider keys are encrypted using Electron safeStorage and stored in the user-data database. The updater replaces the application folder only, leaving user data in place. Keys remain available on the same OS account when secure storage is accessible. Keep a private workspace backup before major upgrades. Encrypted credentials may not be portable to another device or OS account.
