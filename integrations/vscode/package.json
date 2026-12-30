@@ -1,0 +1,18 @@
+{
+  "name": "relay-room",
+  "displayName": "Relay Room",
+  "description": "Send selected code to the local Relay Room desktop workspace.",
+  "version": "1.0.0",
+  "publisher": "relay-room-local",
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onCommand:relayRoom.pair", "onCommand:relayRoom.send"],
+  "contributes": {
+    "commands": [
+      { "command": "relayRoom.pair", "title": "Relay Room: Pair Local Bridge" },
+      { "command": "relayRoom.send", "title": "Relay Room: Send Selection" }
+    ],
+    "menus": { "editor/context": [{ "command": "relayRoom.send", "when": "editorHasSelection", "group": "navigation" }] }
+  }
+}
