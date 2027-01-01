@@ -59,3 +59,9 @@ html[data-theme="dark"]{color-scheme:dark;--ink:#e4ede7;--muted:#a0b2a8;--line:#
 .queue-task p{margin:6px 0}
 .queue-task .tool-actions{margin:5px 0}
 @media(max-width:650px){.queue-fields{grid-template-columns:1fr}}
+
+.msg{display:flex;gap:10px;align-items:flex-start;margin:12px 0}
+.msg.mine{justify-content:flex-end}
+.bubble{max-width:85%;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,currentColor 7%,transparent)}
+.msg.mine .bubble{background:color-mix(in srgb,currentColor 13%,transparent)}
+.bubble .result-text{white-space:pre-wrap}

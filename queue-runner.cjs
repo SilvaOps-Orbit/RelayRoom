@@ -43,6 +43,7 @@ function createRunner({ state, getQueue, save, emit }) {
     const memory = selectMemory(p.memory, job.prompt, policy.memoryChars);
     const instructions = [state.instructions, memory && 'Project memory:\n' + memory].filter(Boolean).join('\n');
     turn._checkpoint ||= {};
+    turn.live = []; // messages shown while the team is still working
     const call = async (provider, instruction, content) => {
       if (signal.aborted) throw new Error('Run stopped.');
       const key = createHash('sha256').update(JSON.stringify([provider.id, provider.model, instruction, content])).digest('hex');
@@ -70,10 +71,11 @@ function createRunner({ state, getQueue, save, emit }) {
         review:state.review && state.queueSettings.economy !== 'economy', instructions, roles:p.roles, roleNotes:p.roleNotes,
         delegation:p.delegation && state.queueSettings.economy !== 'economy', skipSingleSynthesis:state.queueSettings.economy !== 'thorough',
         reviewRounds:Math.min(p.reviewRounds || 1, policy.reviewRounds), signal, call,
-        emit:event => {
+        emit:({ text, ...event }) => {
+          if (text && event.phase !== 'Planning' && event.phase !== 'Synthesis') { turn.live.push({ phase:event.phase, providerId:event.providerId, text }); persist(); }
           turn.timeline ||= []; turn.timeline.push({ ...event, time:new Date().toISOString() });
           if (turn.timeline.length > 200) turn.timeline.shift();
-          emit(event);
+          emit({ ...event, refresh:!!text });
         },
         onQuota:async (provider, error, tried) => {
           q.limit(provider.id, error);
@@ -84,7 +86,7 @@ function createRunner({ state, getQueue, save, emit }) {
       });
       Object.assign(turn, result);
       if (!result.final) throw new Error(result.error || 'No synthesis was produced.');
-      delete turn._checkpoint; delete turn.error;
+      delete turn._checkpoint; delete turn.error; delete turn.live;
     } catch (e) {
       if (job.status === 'cancelled') delete turn._checkpoint;
       turn.error = signal.aborted ? 'Task paused or cancelled.' : e.message;

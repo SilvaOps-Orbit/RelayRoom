@@ -61,14 +61,21 @@ function entries(label, list) {
     '<div class="result-entry"><div class="result-label">' + esc(provider(e.providerId).name) + '</div><div class="result-text ' + (e.error ? 'error' : '') + '">' + format(e.text || e.error) + '</div></div>'
   ).join('') + '</details>';
 }
+function bubble(id, label, text, error) {
+  const p = provider(id);
+  return '<div class="msg">' + avatar(p) + '<div class="bubble"><div class="result-label">' + esc(p.name) + ' · ' + esc(label) + '</div><div class="result-text' + (error ? ' error' : '') + '">' + format(text) + '</div></div></div>';
+}
 function turnHtml(t, index) {
   const blocks = t.final ? t.final.text.split(String.fromCharCode(96).repeat(3)).filter((_, i) => i % 2 === 1) : [];
-  return '<article class="turn"><div class="turn-label">You' + (t.demo ? ' · Demo' : '') + '</div><div class="user-text">' + esc(t.prompt) + '</div>' +
-    (t.files?.length ? '<div class="file-note">Attached · ' + esc(t.files.join(', ')) + '</div>' : '') +
-    '<div class="result final"><div class="result-label">◆ Synthesis' + (t.final ? ' · ' + esc(provider(t.final.providerId).name) : '') + '</div>' +
-    (t.routedTo ? '<div class="file-note">Team · ' + esc(t.routedTo.map(id => provider(id).name).join(', ')) + '</div>' : '') +
-    (t.final ? '<div class="result-text">' + format(t.final.text) + '</div>' : '<div class="error">' + esc(queueTurnMessage(t)) + '</div>') +
-    entries('Independent drafts', t.drafts) + entries('Peer reviews', t.reviews) +
+  // Finished turns store drafts and reviews; running turns store live messages.
+  const done = [...(t.drafts || []).map(m => ({ ...m, phase: 'Draft' })), ...(t.reviews || []).map(m => ({ ...m, phase: 'Review' }))];
+  const messages = t.live?.length ? t.live : done;
+  const log = index === (session()?.turns.length || 0) - 1 ? ' open' : '';
+  return '<article class="turn"><div class="msg mine"><div class="bubble"><div class="result-label">You' + (t.demo ? ' · Demo' : '') + '</div><div class="user-text">' + esc(t.prompt) + '</div>' +
+    (t.files?.length ? '<div class="file-note">Attached · ' + esc(t.files.join(', ')) + '</div>' : '') + '</div></div>' +
+    messages.map(m => bubble(m.providerId, m.phase.startsWith('Review') ? 'replying to the team' : 'first answer', m.text || m.error, m.error)).join('') +
+    (t.final ? '<details class="result final"' + log + '><summary>◆ Synthesis log · ' + esc(provider(t.final.providerId).name) + '</summary><div class="result-text">' + format(t.final.text) + '</div></details>' :
+      '<div class="file-note">' + esc(queueTurnMessage(t)) + '</div>') +
     blocks.map((_, i) => '<div class="code-actions"><button class="text-link save-code" data-turn="' + index + '" data-block="' + i + '">Save code ' + (i + 1) + ' ↓</button>' +
       '<button class="text-link propose-code" data-target="file" data-turn="' + index + '" data-block="' + i + '">Propose file edit</button>' +
       (t.targets || []).map((target, ti) => '<button class="text-link propose-code" data-target="studio" data-turn="' + index + '" data-block="' + i + '" data-target-index="' + ti + '">Propose Studio edit · ' + esc(target.path) + '</button>').join('') + '</div>').join('') +
@@ -112,7 +119,7 @@ function render() {
     $('content').innerHTML = banner + home() + team();
   } else {
     $('content').innerHTML = banner + '<div class="conversation-title"><h1>' + esc(s.title) + '</h1><div class="mini-actions"><button class="outline" id="export">Export</button><button class="outline" id="remove">Delete</button></div></div>' +
-      s.turns.map(turnHtml).join('') + team();
+      team() + s.turns.map(turnHtml).join('');
   }
   if (pending) $('content').insertAdjacentHTML('beforeend', '<div class="run-progress" id="progress">Starting team run…</div>');
   bindContent();
@@ -299,7 +306,13 @@ $('compose').onsubmit = async e => {
   } catch (e) { toast(e.message); state = await window.relay.state(); }
   finally { running = false; pending = null; render(); $('viewport').scrollTop = $('viewport').scrollHeight; }
 };
-window.relay.progress(e => {
+window.relay.progress(async e => {
+  if (e.setup) { $('setup-status').textContent = e.setup; return; }
+  if (e.refresh && page === 'chat') {
+    const view = $('viewport'), atEnd = view.scrollHeight - view.scrollTop - view.clientHeight < 120;
+    state = await window.relay.state(); render();
+    if (atEnd) view.scrollTop = view.scrollHeight;
+  }
   if ($('progress')) $('progress').textContent = e.phase + ' · ' + provider(e.providerId).name + ' · ' + e.state + (e.message ? ' — ' + e.message : '');
 });
 window.relay.onBridgeContext(file => {
@@ -307,3 +320,48 @@ window.relay.onBridgeContext(file => {
   attached.push(file); render(); toast('Editor context added: ' + file.name);
 });
 function initApp() { window.relay.state().then(s => { state = s; chooseDefaults(); render(); }).catch(e => toast(e.message)); }
+
+const clean = e => e.message.replace(/^Error invoking remote method [^:]+: (Error: )?/, '');
+async function showSetup() {
+  const h = await window.relay.helperStatus();
+  const ready = state.providers.some(p => p.enabled && p.ready);
+  $('setup-steps').innerHTML = '<li>' + (h.running ? '✓ Ollama is running' : '○ Install and open Ollama, then check again') + '</li>' +
+    '<li>' + (h.installed ? '✓ Helper is installed' : '○ Install the Helper (' + esc(h.model) + ', about 1.2 GB)') + '</li>' +
+    '<li>' + (ready ? '✓ Your team has an AI connected' : '○ Connect an AI in Settings') + '</li>';
+  $('setup-ollama').hidden = h.running;
+  $('setup-install').hidden = !h.running || h.installed;
+  $('setup-ask').disabled = !h.installed;
+  if (!$('setup-dialog').open) $('setup-dialog').showModal();
+}
+$('setup-open').onclick = $('setup-check').onclick = () => showSetup().catch(e => toast(clean(e)));
+$('setup-close').onclick = () => $('setup-dialog').close();
+$('setup-ollama').onclick = () => window.relay.ollamaPage();
+$('setup-settings').onclick = () => { $('setup-dialog').close(); openSettings(); };
+$('setup-install').onclick = async () => {
+  $('setup-install').disabled = true;
+  try { await window.relay.helperInstall(); $('setup-status').textContent = 'Helper installed.'; await showSetup(); }
+  catch (e) { $('setup-status').textContent = clean(e); }
+  finally { $('setup-install').disabled = false; }
+};
+$('setup-ask').onclick = async () => {
+  const text = $('setup-question').value.trim();
+  if (!text) return;
+  $('setup-answer').textContent = 'Thinking…';
+  try { $('setup-answer').textContent = await window.relay.helper({ mode: 'ask', text }); }
+  catch (e) { $('setup-answer').textContent = clean(e); }
+};
+$('improve').onclick = async () => {
+  const text = $('prompt').value.trim();
+  if (!text) { toast('Type a message first.'); return; }
+  $('improve').disabled = true; toast('Helper is rewriting…');
+  try {
+    const better = await window.relay.helper({ mode: 'improve', text });
+    if (better && confirm('Use this instead?\n\n' + better)) $('prompt').value = better;
+  } catch (e) { toast(clean(e)); }
+  finally { $('improve').disabled = false; }
+};
+// Show the guide once, after the welcome screen closes.
+$('account-dialog').addEventListener('close', () => {
+  try { if (localStorage.getItem('relay-setup')) return; localStorage.setItem('relay-setup', '1'); } catch { return; }
+  void showSetup();
+});

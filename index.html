@@ -23,7 +23,7 @@
     <main>
       <header class="topbar">
         <div class="breadcrumb"><span>Workspace</span><b>/</b><strong id="page-name">Collaboration</strong></div>
-        <div class="top-actions"><span id="connection" class="connection"></span><button class="outline" id="account-open">◎ <span>Account</span></button><button class="outline" id="updates-open">↻ <span>Updates</span></button><button class="outline" id="editor-toggle">⌘ <span>Editor</span></button><button class="outline" id="theme-toggle" aria-label="Switch to light mode">☀ <span>Light mode</span></button><button class="outline" id="settings">⚙ <span>Settings</span></button></div>
+        <div class="top-actions"><span id="connection" class="connection"></span><button class="outline" id="setup-open">✦ <span>Setup</span></button><button class="outline" id="account-open">◎ <span>Account</span></button><button class="outline" id="updates-open">↻ <span>Updates</span></button><button class="outline" id="editor-toggle">⌘ <span>Editor</span></button><button class="outline" id="theme-toggle" aria-label="Switch to light mode">☀ <span>Light mode</span></button><button class="outline" id="settings">⚙ <span>Settings</span></button></div>
       </header>
       <div class="work-area"><section id="viewport" class="viewport">
         <div class="content" id="content"></div>
@@ -36,7 +36,7 @@
         <form class="composer" id="compose">
           <textarea id="prompt" maxlength="30000" rows="2" placeholder="Ask your AI team anything…" aria-label="Message your AI team"></textarea>
           <div id="attached" class="attached"></div>
-          <div class="composer-bottom"><div class="compose-tools"><button type="button" class="attach-btn" id="attach">＋ Attach files</button><span id="mode-label">Parallel drafts · Peer review · Synthesis</span></div><button class="send" id="send" type="submit">Send <span>↑</span></button></div>
+          <div class="composer-bottom"><div class="compose-tools"><button type="button" class="attach-btn" id="attach">＋ Attach files</button><button type="button" class="attach-btn" id="improve">✦ Improve my prompt</button><span id="mode-label">Parallel drafts · Peer review · Synthesis</span></div><button class="send" id="send" type="submit">Send <span>↑</span></button></div>
         </form>
         <div class="footnote">Cloud requests use your provider API accounts and may incur charges. <span>Enter to send · Shift + Enter for a new line</span></div>
       </div>
@@ -102,6 +102,14 @@
       <label>GitHub URL<input id="brand-github" type="url"></label><label>Ko-fi URL (optional)<input id="brand-kofi" type="url"></label>
       <button class="outline" id="brand-save">Save links on this device</button>
     </details>
+  </dialog>
+  <dialog id="setup-dialog">
+    <div class="dialog-head"><h2>Setup guide</h2><button class="close" id="setup-close" aria-label="Close">×</button></div>
+    <div class="panel"><ul id="setup-steps"></ul>
+      <div class="tool-actions"><button class="outline" id="setup-ollama">Get Ollama ↗</button><button class="send" id="setup-install">Install Helper</button><button class="outline" id="setup-settings">Open Settings</button><button class="outline" id="setup-check">Check again</button></div>
+      <p id="setup-status" class="muted" role="status"></p>
+      <label>Ask the Helper about Relay Room<input id="setup-question" maxlength="500"></label><button class="outline" id="setup-ask">Ask</button>
+      <p id="setup-answer" role="status"></p></div>
   </dialog>
   <div id="toast" role="status"></div>
   <script src="app.js"></script>

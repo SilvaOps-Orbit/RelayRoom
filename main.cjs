@@ -4,7 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { createBridge } = require('./bridge.cjs');
-const { DEFAULTS, collaborate, buildRequest, ask, isLocal, isReady, listLocalModels } = require('./providers.cjs');
+const { DEFAULTS, collaborate, buildRequest, ask, isLocal, isReady, listLocalModels, helper, installHelper, HELPER_MODEL } = require('./providers.cjs');
 const { ensureWorkspace, activeProject, usageLedger, routeProviders, scopedFile } = require('./workspace.cjs');
 const { registerFeatures } = require('./features.cjs');
 const { registerUpdater } = require('./updater.cjs');
@@ -221,6 +221,13 @@ if (instanceLock) app.whenReady().then(() => {
     fs.writeFileSync(result.filePath, lines.join('\n\n'), 'utf8'); return true;
   });
   handle('local-models', baseUrl => listLocalModels(String(baseUrl || '').trim()));
+  handle('helper', ({ mode, text }) => helper(mode, text));
+  handle('helper-status', async () => {
+    try { return { running: true, installed: (await listLocalModels('')).includes(HELPER_MODEL), model: HELPER_MODEL }; }
+    catch { return { running: false, installed: false, model: HELPER_MODEL }; }
+  });
+  handle('helper-install', () => installHelper(message => win?.webContents.send('progress', { setup: message })));
+  handle('ollama-page', () => shell.openExternal('https://ollama.com/download'));
   handle('docs', id => {
     const urls = { openai: 'https://platform.openai.com/api-keys', anthropic: 'https://console.anthropic.com/settings/keys', gemini: 'https://aistudio.google.com/apikey' };
     if (urls[id]) return shell.openExternal(urls[id]);
