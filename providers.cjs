@@ -2,13 +2,32 @@ const DEFAULTS = [
   { id: 'openai', name: 'OpenAI', model: 'gpt-4.1', color: '#168a78' },
   { id: 'anthropic', name: 'Claude', model: 'claude-sonnet-4-5', color: '#c66c48' },
   { id: 'gemini', name: 'Gemini', model: 'gemini-2.5-flash', color: '#6576d9' },
-  { id: 'custom', name: 'OpenAI compatible', model: '', color: '#80709c' }
+  { id: 'custom', name: 'OpenAI compatible', model: '', color: '#80709c' },
+  { id: 'local', name: 'Local model', model: '', color: '#b08a2e' }
 ];
+
+const LOCAL_URL = 'http://127.0.0.1:11434/v1'; // Ollama. LM Studio uses port 1234.
+// Plain HTTP is allowed only for addresses on this computer.
+function localBase(value) {
+  const u = new URL(value || LOCAL_URL);
+  if (!['http:','https:'].includes(u.protocol) || !['127.0.0.1','localhost','[::1]'].includes(u.hostname) || u.username || u.password || u.search || u.hash)
+    throw new Error('A local model address must be on this computer, for example ' + LOCAL_URL);
+  return u.href.replace(/\/$/, '');
+}
+const isReady = p => !!(p.model && (p.id === 'local' || p.key));
+async function listLocalModels(baseUrl, fetcher = fetch) {
+  const base = localBase(baseUrl);
+  let response;
+  try { response = await fetcher(base + '/models', { redirect: 'error', signal: AbortSignal.timeout(5000) }); }
+  catch { throw new Error('Nothing answered. Start Ollama or the LM Studio server, then try again.'); }
+  if (!response.ok) throw new Error('Local server returned HTTP ' + response.status + '.');
+  return ((await response.json()).data || []).map(m => String(m.id)).slice(0, 100);
+}
 
 function buildRequest(provider, instruction, content) {
   const { id, model, key } = provider;
   const maxTokens = Math.max(256, Math.min(3000, Number(provider.maxOutputTokens) || 3000));
-  if (!model || !key) throw new Error('A model and API key are required.');
+  if (!isReady(provider)) throw new Error('A model and API key are required.');
   const headers = { 'Content-Type': 'application/json' };
   let url, body;
   if (id === 'openai') {
@@ -31,6 +50,9 @@ function buildRequest(provider, instruction, content) {
     url = base.href.replace(/\/$/, '') + '/chat/completions';
     headers.Authorization = 'Bearer ' + key;
     body = { model, messages: [{ role: 'system', content: instruction }, { role: 'user', content }], max_tokens: maxTokens };
+  } else if (id === 'local') {
+    url = localBase(provider.baseUrl) + '/chat/completions';
+    body = { model, messages: [{ role: 'system', content: instruction }, { role: 'user', content }], max_tokens: maxTokens };
   } else throw new Error('Unknown provider.');
   return { url, headers, body };
 }
@@ -50,7 +72,12 @@ function extractUsage(id, data) {
 }
 async function ask(provider, instruction, content, signal, fetcher = fetch, onUsage = () => {}) {
   const req = buildRequest(provider, instruction, content);
-  const response = await fetcher(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal, redirect: 'error' });
+  let response;
+  try { response = await fetcher(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal, redirect: 'error' }); }
+  catch (e) {
+    if (provider.id === 'local' && !signal?.aborted) throw new Error('Could not reach the local model. Check that Ollama or LM Studio is running.');
+    throw e;
+  }
   if (!response.ok) {
     if ([400, 402, 403, 429].includes(response.status)) {
       let data = {};
@@ -142,4 +169,4 @@ async function collaborate({ providers, leadId, prompt, history, review, instruc
   return { drafts, reviews, final: final.error ? null : final, error: final.error || null };
 }
 
-module.exports = { DEFAULTS, buildRequest, extractText, extractUsage, ask, collaborate };
+module.exports = { isReady, listLocalModels, DEFAULTS, buildRequest, extractText, extractUsage, ask, collaborate };

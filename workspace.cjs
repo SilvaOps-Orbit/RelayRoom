@@ -10,7 +10,7 @@ const PRESETS = {
 const ROLES = ['Generalist', 'Planner', 'Coder', 'Reviewer', 'Tester', 'Researcher', 'Designer'];
 function project(name = 'Main project', preset = 'Software project') {
   return { id: randomUUID(), name, preset, memory: '', root: '', tasks: (PRESETS[preset] || []).map(text => ({ id: randomUUID(), text, status: 'Todo', assignee: '' })),
-    roles: { openai: 'Planner', anthropic: 'Coder', gemini: 'Reviewer', custom: 'Tester' },
+    roles: { openai: 'Planner', anthropic: 'Coder', gemini: 'Reviewer', custom: 'Tester', local: 'Generalist' },
     delegation: false, reviewRounds: 1, budget: 0, prices: {}, usage: [], changes: [], accent: '#176e5d' };
 }
 function ensureWorkspace(state) {
@@ -60,17 +60,18 @@ function usageLedger(project) {
   return {
     reserve(provider, input) {
       const price = project.prices[provider.id] || {};
-      const known = Number.isFinite(price.input) && price.input > 0 && Number.isFinite(price.output) && price.output > 0;
+      const free = provider.id === 'local'; // runs on this device, so no cost
+      const known = free || Number.isFinite(price.input) && price.input > 0 && Number.isFinite(price.output) && price.output > 0;
       if (!known && project.budget > 0) throw new Error('Set input and output prices for ' + provider.name + ' before using a budget.');
-      const estimate = known ? (Buffer.byteLength(input, 'utf8') * price.input + (provider.maxOutputTokens || 3000) * price.output) / 1000000 : 0;
+      const estimate = known && !free ? (Buffer.byteLength(input, 'utf8') * price.input + (provider.maxOutputTokens || 3000) * price.output) / 1000000 : 0;
       const spent = project.usage.reduce((sum, u) => sum + (u.cost || 0), 0);
-      if (project.budget > 0 && spent + reserved + estimate > project.budget) throw new Error('Project budget guard reached.');
+      if (!free && project.budget > 0 && spent + reserved + estimate > project.budget) throw new Error('Project budget guard reached.');
       reserved += estimate;
       let finished = false;
       return (usage, failed = false) => {
         if (finished) return; finished = true; reserved -= estimate;
         const actual = usage && Number.isFinite(usage.input) && Number.isFinite(usage.output);
-        const cost = known ? (actual ? (usage.input * price.input + usage.output * price.output) / 1000000 : estimate) : 0;
+        const cost = known && !free ? (actual ? (usage.input * price.input + usage.output * price.output) / 1000000 : estimate) : 0;
         project.usage.push({ time: new Date().toISOString(), providerId: provider.id, model: provider.model,
           input: actual ? usage.input : null, output: actual ? usage.output : null, cost, priced: known, estimated: !actual || !known, failed });
       };
@@ -84,7 +85,7 @@ function routeProviders(providers, prompt, p) {
     /\b(research|source|evidence)\b/i.test(prompt) ? 'Researcher' : 'Generalist';
   const score = a => {
     const price = p.prices[a.id] || {};
-    const cost = price.input > 0 && price.output > 0 ? price.input + price.output : Infinity;
+    const cost = a.id === 'local' ? 0 : price.input > 0 && price.output > 0 ? price.input + price.output : Infinity;
     return { fit: p.roles[a.id] === desired ? 0 : p.roles[a.id] === 'Generalist' ? 1 : 2, cost };
   };
   const ranked = [...providers].sort((a,b) => score(a).fit - score(b).fit || score(a).cost - score(b).cost || 0);

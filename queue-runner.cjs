@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { collaborate, ask } = require('./providers.cjs');
+const { collaborate, ask, isReady } = require('./providers.cjs');
 const { usageLedger } = require('./workspace.cjs');
 const { profile, trimHistory, selectMemory, ProviderGate } = require('./token-policy.cjs');
 function createRunner({ state, getQueue, save, emit }) {
@@ -11,7 +11,7 @@ function createRunner({ state, getQueue, save, emit }) {
     if (!p || index === undefined || index < 0) throw new Error('The project or conversation was removed.');
     const turn = session.turns[index], policy = profile(state.queueSettings.economy);
     const persist = () => { if (!q.closing) save({ sessions:[{ id:session.id, fromTurn:index }] }); };
-    const connected = state.providers.filter(v => v.enabled && (job.demo || (v.key && v.model)));
+    const connected = state.providers.filter(v => v.enabled && (job.demo || isReady(v)));
     const fallback = job.allowFallback || state.queueSettings.quotaPolicy === 'fallback';
     let selected = job.providerIds.map(id => connected.find(v => v.id === id)).filter(Boolean);
     if (!selected.length && fallback) selected = connected.filter(v => q.available(v.id)).slice(0, 1);

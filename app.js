@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let state, current = null, selected = new Set(), demo = false, running = false, pending = null, deleteId = null, toastTimer;
 let page = 'chat', attached = [], bridgeOn = false;
-const glyph = { openai: '✳', anthropic: '✺', gemini: '✦', custom: '◇' };
+const glyph = { openai: '✳', anthropic: '✺', gemini: '✦', custom: '◇', local: '⌂' };
 function applyTheme(theme) {
   const light = theme === 'light';
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
@@ -22,7 +22,7 @@ function toast(message) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3500);
 }
 function provider(id) { return state.providers.find(p => p.id === id) || { name: id, color: '#61756b' }; }
-function available(p) { return p.enabled && (demo || (p.hasKey && p.model)); }
+function available(p) { return p.enabled && (demo || p.ready); }
 function chooseDefaults() { selected = new Set(state.providers.filter(available).map(p => p.id)); }
 function setState(s) { state = s; render(); }
 function session() { return state.sessions.find(s => s.id === current); }
@@ -46,7 +46,7 @@ function team() {
     return '<button class="agent ' + (chosen ? 'selected' : '') + '" data-agent="' + p.id + '" aria-pressed="' + chosen + '">' +
       '<div class="agent-top">' + avatar(p) + '<span class="tick">' + (chosen ? '✓' : '') + '</span></div>' +
       '<div class="agent-name">' + esc(p.name) + '</div><div class="model">' + esc(p.model || 'Custom model') + '</div>' +
-      '<div class="agent-status"><span class="status-dot ' + (ready ? 'on' : '') + '"></span>' + (demo && ready ? 'Simulated' : ready ? (chosen ? 'Selected' : 'Available') : p.enabled ? 'Connect API key' : 'Disabled') + '</div></button>';
+      '<div class="agent-status"><span class="status-dot ' + (ready ? 'on' : '') + '"></span>' + (demo && ready ? 'Simulated' : ready ? (chosen ? 'Selected' : 'Available') : p.id === 'local' ? 'Click to set up' : p.enabled ? 'Connect API key' : 'Disabled') + '</div></button>';
   }).join('');
   return '<div class="section-head"><h2>Your team</h2><button class="link-btn" id="manage">Manage providers ↗</button></div><div class="team">' + cards + '</div>';
 }
@@ -89,7 +89,7 @@ function render() {
   const chats = state.sessions.filter(x => query ? (x.title + ' ' + x.turns.map(t => t.prompt).join(' ')).toLowerCase().includes(query) : x.projectId === projectId);
   $('sessions').innerHTML = chats.sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned)).map(x =>
     '<div class="session-row"><button class="session ' + (x.id === current && page === 'chat' ? 'active' : '') + '" data-session="' + x.id + '"><span>▤</span><span>' + esc(x.title) + '</span></button><button class="pin-chat" data-pin="' + x.id + '" title="Pin conversation">' + (x.pinned ? '★' : '☆') + '</button></div>').join('');
-  const n = state.providers.filter(p => p.enabled && p.hasKey && p.model).length;
+  const n = state.providers.filter(p => p.enabled && p.ready).length;
   $('connection').textContent = demo ? 'Demo mode' : n ? n + ' provider' + (n === 1 ? '' : 's') + ' connected' : 'No providers connected';
   $('connection').classList.toggle('ready', demo || n > 0);
   $('mode-label').textContent = state.review ? 'Parallel drafts · Peer review · Synthesis' : 'Parallel drafts · Synthesis';
@@ -205,15 +205,30 @@ function openSettings() {
   $('settings-error').textContent = '';
   $('provider-settings').innerHTML = state.providers.map(p =>
     '<div class="provider-setting" data-provider="' + p.id + '"><div class="setting-heading"><span>' + esc(p.name) + '</span><label class="check"><input type="checkbox" class="enabled" ' + (p.enabled ? 'checked' : '') + '> Enabled</label></div>' +
-    '<div class="fields"><label>Model ID<input class="model-input" value="' + esc(p.model) + '" placeholder="Model ID"></label><label>API key<input class="key-input" type="password" autocomplete="off" placeholder="' + (p.hasKey ? 'Saved · leave blank to keep' : 'Enter API key') + '"></label></div>' +
+    (p.id === 'local' ?
+      '<p class="muted">Runs a model on this computer with Ollama or LM Studio. No API key or fees. Install one, download a model, then choose Find models.</p>' +
+      '<div class="fields"><label>Model<input class="model-input" list="local-list" value="' + esc(p.model) + '" placeholder="Choose or type a model name"></label><datalist id="local-list"></datalist>' +
+      '<label>Server address<input class="base-input" value="' + esc(p.baseUrl || 'http://127.0.0.1:11434/v1') + '"></label></div>' +
+      '<button type="button" class="outline" id="find-local">Find models</button> <span id="local-status" role="status" class="muted"></span>' :
+    '<div class="fields"><label>Model ID<input class="model-input" value="' + esc(p.model) + '" placeholder="Model ID"></label><label>API key<input class="key-input" type="password" autocomplete="off" placeholder="' + (p.hasKey ? 'Saved · leave blank to keep' : 'Enter API key') + '"></label></div>') +
     (p.id === 'custom' ? '<label style="margin-top:9px">HTTPS API base URL<input class="base-input" value="' + esc(p.baseUrl) + '" placeholder="https://example.com/v1"></label>' : '') +
-    '<div class="setting-tools">' + (p.id !== 'custom' ? '<button type="button" class="text-link" data-doc="' + p.id + '">Get API key ↗</button>' : '') +
+    '<div class="setting-tools">' + (!['custom','local'].includes(p.id) ? '<button type="button" class="text-link" data-doc="' + p.id + '">Get API key ↗</button>' : '') +
     (p.hasKey ? '<label class="check"><input type="checkbox" class="clear-key"> Remove saved key</label>' : '') + '</div></div>'
   ).join('');
   $('lead').innerHTML = state.providers.map(p => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('');
   $('lead').value = state.leadId; $('review').checked = state.review;
   $('instructions').value = state.instructions || '';
   document.querySelectorAll('[data-doc]').forEach(b => b.onclick = () => window.relay.docs(b.dataset.doc));
+  $('find-local').onclick = async () => {
+    const box = $('find-local').closest('[data-provider]'), status = $('local-status');
+    status.textContent = 'Looking…';
+    try {
+      const models = await window.relay.localModels(box.querySelector('.base-input').value);
+      $('local-list').innerHTML = models.map(m => '<option value="' + esc(m) + '"></option>').join('');
+      if (models.length) { box.querySelector('.model-input').value = models[0]; box.querySelector('.enabled').checked = true; }
+      status.textContent = models.length ? 'Found: ' + models.join(', ') + '. Save settings to use it.' : 'Server is running but has no models. Download one first.';
+    } catch (e) { status.textContent = e.message.replace(/^Error invoking remote method [^:]+: (Error: )?/, ''); }
+  };
   $('settings-dialog').showModal();
 }
 $('settings').onclick = openSettings;
@@ -222,7 +237,7 @@ $('settings-form').onsubmit = async e => {
   e.preventDefault();
   const providers = [...document.querySelectorAll('[data-provider]')].map(el => ({
     id: el.dataset.provider, enabled: el.querySelector('.enabled').checked,
-    model: el.querySelector('.model-input').value, key: el.querySelector('.key-input').value,
+    model: el.querySelector('.model-input').value, key: el.querySelector('.key-input')?.value || '',
     clearKey: !!el.querySelector('.clear-key')?.checked, baseUrl: el.querySelector('.base-input')?.value || ''
   }));
   try {

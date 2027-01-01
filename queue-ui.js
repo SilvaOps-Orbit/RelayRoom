@@ -54,7 +54,7 @@ function renderQueueJobs() {
     ([...activeJobs, ...recent].map(j => {
       const chat = state.sessions.find(s => s.id === j.sessionId);
       const busyIds = new Set(jobs.filter(x => x.status === 'running').flatMap(x => x.providerIds || []));
-      const options = state.providers.filter(p => p.enabled && p.hasKey && p.model && !state.providerLimits?.[p.id])
+      const options = state.providers.filter(p => p.enabled && p.ready && !state.providerLimits?.[p.id])
         .map(p => '<option value="' + p.id + '">' + esc(p.name) + (busyIds.has(p.id) ? ' · busy' : ' · available') + '</option>').join('');
       const immediate = ['queued','waiting'].includes(j.status) ?
         '<div class="tool-actions"><select data-start-provider="' + j.id + '"><option value="">Original team</option>' + options +

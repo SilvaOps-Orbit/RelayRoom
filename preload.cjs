@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('relay', {
   run: args => ipcRenderer.invoke('run', args),
   cancel: () => ipcRenderer.invoke('cancel'),
   export: id => ipcRenderer.invoke('export', id),
+  localModels: url => ipcRenderer.invoke('local-models', url),
   docs: id => ipcRenderer.invoke('docs', id),
   pickContext: () => ipcRenderer.invoke('pick-context'),
   releaseContext: ids => ipcRenderer.invoke('release-context', ids),

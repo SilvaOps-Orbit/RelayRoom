@@ -42,7 +42,7 @@ function registerFeatures(handle, getState, save, getWin) {
       p.budget = Math.max(0, Math.min(100000, Number(data.budget) || 0));
       p.accent = /^#[0-9a-f]{6}$/i.test(data.accent) ? data.accent : p.accent;
       p.roleNotes ||= {};
-      for (const id of ['openai','anthropic','gemini','custom']) {
+      for (const id of ['openai','anthropic','gemini','custom','local']) {
         if (ROLES.includes(data.roles?.[id])) p.roles[id] = data.roles[id];
         p.roleNotes[id] = boundedText(data.roleNotes?.[id], 2000);
         const a = Number(data.prices?.[id]?.input), b = Number(data.prices?.[id]?.output);
@@ -70,7 +70,7 @@ function registerFeatures(handle, getState, save, getWin) {
       if (!t) throw new Error('Task not found.');
       t.text = boundedText(data.text, 200).trim() || t.text;
       if (['Todo','In progress','Done'].includes(data.status)) t.status = data.status;
-      if (['','openai','anthropic','gemini','custom'].includes(data.assignee)) t.assignee = data.assignee;
+      if (['','openai','anthropic','gemini','custom','local'].includes(data.assignee)) t.assignee = data.assignee;
     } else if (action === 'task-delete') p.tasks = p.tasks.filter(t => t.id !== data.id);
     else if (action === 'propose-text') {
       const file = scopedFile(p.root, data.file);
@@ -245,7 +245,7 @@ function registerFeatures(handle, getState, save, getWin) {
       for (const chat of (Array.isArray(backup.sessions) ? backup.sessions : []).filter(c => c.projectId === old.id).slice(0, 500)) {
         const turns = (Array.isArray(chat.turns) ? chat.turns : []).slice(0, 500).map(t => ({
           id: randomUUID(), prompt: boundedText(t.prompt, 30000), demo: !!t.demo, drafts: [], reviews: [],
-          final: t.final && ['openai','anthropic','gemini','custom'].includes(t.final.providerId)
+          final: t.final && ['openai','anthropic','gemini','custom','local'].includes(t.final.providerId)
             ? { providerId: t.final.providerId, text: boundedText(t.final.text, 30000) } : null
         }));
         state().sessions.push({ id: randomUUID(), projectId: next.id, title: boundedText(chat.title, 80), turns, created: new Date().toISOString() });

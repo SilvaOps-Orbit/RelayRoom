@@ -4,7 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { createBridge } = require('./bridge.cjs');
-const { DEFAULTS, collaborate, buildRequest, ask } = require('./providers.cjs');
+const { DEFAULTS, collaborate, buildRequest, ask, isReady, listLocalModels } = require('./providers.cjs');
 const { ensureWorkspace, activeProject, usageLedger, routeProviders, scopedFile } = require('./workspace.cjs');
 const { registerFeatures } = require('./features.cjs');
 const { registerUpdater } = require('./updater.cjs');
@@ -31,7 +31,7 @@ const defaultWorkflow = () => ({ folder: '', studioFile: '', steps: [
   { text: 'Review in your editor', done: false }, { text: 'Share the result', done: false }
 ] });
 const initial = () => ({
-  providers: DEFAULTS.map(p => ({ ...p, enabled: p.id !== 'custom', key: '', baseUrl: '' })),
+  providers: DEFAULTS.map(p => ({ ...p, enabled: !['custom','local'].includes(p.id), key: '', baseUrl: '' })),
   leadId: 'openai', review: true, instructions: '', sessions: [], workflow: defaultWorkflow()
 });
 function save(changes = {}) {
@@ -64,6 +64,8 @@ function load() {
       try { if (encryptedKey) { key = safeStorage.decryptString(Buffer.from(encryptedKey, 'base64')); encryptedKeys.set(key, encryptedKey); } } catch { lockedKeys.set(p.id, encryptedKey); }
       return { ...p, key };
     }) };
+    // Workspaces saved by older versions do not list newer providers.
+    state.providers.push(...initial().providers.filter(d => !state.providers.some(p => p.id === d.id)));
     return true;
   } catch (e) {
     dialog.showErrorBox('Workspace could not be opened', 'Your existing data has been left in place. ' + e.message);
@@ -75,7 +77,7 @@ function publicState() {
   return { ...state,
     jobs:(state.jobs || []).map(({ request, ...j }) => j),
     sessions:state.sessions.map(s => ({ ...s, turns:s.turns.map(({ _checkpoint, ...t }) => t) })),
-    workspace2: features.publicWorkspace(), providers: state.providers.map(({ key, ...p }) => ({ ...p, hasKey: !!key })) };
+    workspace2: features.publicWorkspace(), providers: state.providers.map(({ key, ...p }) => ({ ...p, hasKey: !!key, ready: isReady({ ...p, key }) })) };
 }
 function createWindow() {
   win = new BrowserWindow({
@@ -115,7 +117,7 @@ if (instanceLock) app.whenReady().then(() => {
         throw new Error('Secure key storage is unavailable on this device.');
       const model = String(s.model || '').trim().slice(0, 150);
       const baseUrl = String(s.baseUrl || '').trim().slice(0, 500);
-      if (p.id === 'custom' && s.enabled && key) buildRequest({ ...p, key, model, baseUrl }, '', '');
+      if ((p.id === 'custom' && s.enabled && key) || (p.id === 'local' && s.enabled && model)) buildRequest({ ...p, key, model, baseUrl }, '', '');
       return { ...p, model, baseUrl, key, enabled: !!s.enabled };
     });
     state.providers = next;
@@ -149,7 +151,7 @@ if (instanceLock) app.whenReady().then(() => {
     return publicState();
   });
   handle('queue-start-now', ({ id, providerId }) => {
-    if (providerId && !state.providers.some(p => p.id === providerId && p.enabled && p.key && p.model))
+    if (providerId && !state.providers.some(p => p.id === providerId && p.enabled && isReady(p)))
       throw new Error('Choose a connected provider.');
     queue.startNow(id, providerId); return publicState();
   });
@@ -162,7 +164,7 @@ if (instanceLock) app.whenReady().then(() => {
     if (queue.hasSession(sessionId)) throw new Error('This conversation already has a pending task.');
     const p = state.workspace2.projects.find(x => x.id === session.projectId);
     if (!p) throw new Error('Project not found.');
-    let providers = routeProviders(state.providers.filter(v => Array.isArray(ids) && ids.includes(v.id) && v.enabled && (demo || (v.key && v.model))), prompt, p);
+    let providers = routeProviders(state.providers.filter(v => Array.isArray(ids) && ids.includes(v.id) && v.enabled && (demo || isReady(v))), prompt, p);
     if (state.queueSettings.economy === 'economy') providers = routeProviders(providers, prompt, { ...p, autoRoute:true });
     if (!providers.length) throw new Error('Select at least one configured provider.');
     if (state.jobs.filter(j => !['completed','failed','cancelled'].includes(j.status)).length >= 1000) throw new Error('The task queue is full.');
@@ -186,7 +188,7 @@ if (instanceLock) app.whenReady().then(() => {
     if (!task) throw new Error('Task not found.');
     if (state.jobs.some(j => j.taskId === id && ['queued','running','waiting'].includes(j.status)))
       throw new Error('This task is already in the queue.');
-    const connected = state.providers.filter(v => v.enabled && v.key && v.model);
+    const connected = state.providers.filter(v => v.enabled && isReady(v));
     if (!connected.length) throw new Error('Connect a provider before queuing a task.');
     if (state.jobs.filter(j => !['completed','failed','cancelled'].includes(j.status)).length >= 1000) throw new Error('The task queue is full.');
     const session = { id:randomUUID(), projectId:p.id, title:'New conversation', created:new Date().toISOString(), turns:[] };
@@ -213,6 +215,7 @@ if (instanceLock) app.whenReady().then(() => {
     }
     fs.writeFileSync(result.filePath, lines.join('\n\n'), 'utf8'); return true;
   });
+  handle('local-models', baseUrl => listLocalModels(String(baseUrl || '').trim()));
   handle('docs', id => {
     const urls = { openai: 'https://platform.openai.com/api-keys', anthropic: 'https://console.anthropic.com/settings/keys', gemini: 'https://aistudio.google.com/apikey' };
     if (urls[id]) return shell.openExternal(urls[id]);
