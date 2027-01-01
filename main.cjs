@@ -4,7 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { createBridge } = require('./bridge.cjs');
-const { DEFAULTS, collaborate, buildRequest, ask, isReady, listLocalModels } = require('./providers.cjs');
+const { DEFAULTS, collaborate, buildRequest, ask, isLocal, isReady, listLocalModels } = require('./providers.cjs');
 const { ensureWorkspace, activeProject, usageLedger, routeProviders, scopedFile } = require('./workspace.cjs');
 const { registerFeatures } = require('./features.cjs');
 const { registerUpdater } = require('./updater.cjs');
@@ -108,7 +108,12 @@ if (instanceLock) app.whenReady().then(() => {
   handle('state', publicState);
   handle('settings', settings => {
     if (queue.running.size) throw new Error('Hold running projects before changing provider settings.');
-    const next = state.providers.map(p => {
+    // Extra local models are added and removed in Settings.
+    const wanted = (settings.providers || []).filter(s => isLocal(s.id)).slice(0, 6);
+    const kept = state.providers.filter(p => !isLocal(p.id) || p.id === 'local' || wanted.some(s => s.id === p.id));
+    for (const s of wanted) if (!kept.some(p => p.id === s.id))
+      kept.push({ ...DEFAULTS.find(d => d.id === 'local'), id: s.id, name: 'Local model ' + s.id.split('-')[1], key: '', baseUrl: '', enabled: false });
+    const next = kept.map(p => {
       const s = settings.providers?.find(x => x.id === p.id);
       if (!s) return p;
       if (s.clearKey || (typeof s.key === 'string' && s.key.trim())) lockedKeys.delete(p.id);
@@ -117,7 +122,7 @@ if (instanceLock) app.whenReady().then(() => {
         throw new Error('Secure key storage is unavailable on this device.');
       const model = String(s.model || '').trim().slice(0, 150);
       const baseUrl = String(s.baseUrl || '').trim().slice(0, 500);
-      if ((p.id === 'custom' && s.enabled && key) || (p.id === 'local' && s.enabled && model)) buildRequest({ ...p, key, model, baseUrl }, '', '');
+      if ((p.id === 'custom' && s.enabled && key) || (isLocal(p.id) && s.enabled && model)) buildRequest({ ...p, key, model, baseUrl }, '', '');
       return { ...p, model, baseUrl, key, enabled: !!s.enabled };
     });
     state.providers = next;
@@ -207,7 +212,7 @@ if (instanceLock) app.whenReady().then(() => {
     for (const t of s.turns) {
       lines.push('## User', t.prompt);
       for (const [label, entries] of [['Drafts', t.drafts], ['Reviews', t.reviews]]) {
-        if (entries?.length) lines.push('## ' + label, ...entries.map(e => '### ' + (DEFAULTS.find(p => p.id === e.providerId)?.name || e.providerId) + '\n' + (e.text || e.error)));
+        if (entries?.length) lines.push('## ' + label, ...entries.map(e => '### ' + (state.providers.find(p => p.id === e.providerId)?.name || e.providerId) + '\n' + (e.text || e.error)));
       }
       if (t.final) lines.push('## Synthesis', t.final.text);
       if (t.error) lines.push('Run note: ' + t.error);

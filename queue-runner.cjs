@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { collaborate, ask, isReady } = require('./providers.cjs');
+const { collaborate, ask, isLocal, isReady } = require('./providers.cjs');
 const { usageLedger } = require('./workspace.cjs');
 const { profile, trimHistory, selectMemory, ProviderGate } = require('./token-policy.cjs');
 function createRunner({ state, getQueue, save, emit }) {
@@ -52,7 +52,7 @@ function createRunner({ state, getQueue, save, emit }) {
         await new Promise(r => setTimeout(r, 250));
         if (signal.aborted) throw new Error('Run stopped.');
         answer = instruction.includes('Synthesize') ? 'Demo synthesis — connect API keys for real responses.' : provider.name + ' demo response.';
-      } else answer = await gate.run(provider.id, signal, async () => {
+      } else answer = await gate.run(isLocal(provider.id) ? 'local' : provider.id, signal, async () => {
         if (!q.available(provider.id)) {
           const limit = state.providerLimits[provider.id], e = new Error(limit.message);
           e.code = 'PROVIDER_QUOTA'; e.retryAt = limit.until; throw e;

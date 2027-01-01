@@ -21,12 +21,13 @@ function toast(message) {
   $('toast').textContent = message; $('toast').classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3500);
 }
+const isLocal = id => /^local(-\d+)?$/.test(id);
 function provider(id) { return state.providers.find(p => p.id === id) || { name: id, color: '#61756b' }; }
 function available(p) { return p.enabled && (demo || p.ready); }
 function chooseDefaults() { selected = new Set(state.providers.filter(available).map(p => p.id)); }
 function setState(s) { state = s; render(); }
 function session() { return state.sessions.find(s => s.id === current); }
-function avatar(p) { return '<span class="avatar" style="--accent:' + p.color + '">' + glyph[p.id] + '</span>'; }
+function avatar(p) { return '<span class="avatar" style="--accent:' + p.color + '">' + glyph[isLocal(p.id) ? 'local' : p.id] + '</span>'; }
 function diagram() {
   return '<svg class="diagram" viewBox="0 0 440 200" aria-hidden="true">' +
     '<defs><linearGradient id="line" x1="0" x2="1"><stop stop-color="#7bc4a1" stop-opacity=".5"/><stop offset="1" stop-color="#b7f1c5"/></linearGradient></defs>' +
@@ -46,7 +47,7 @@ function team() {
     return '<button class="agent ' + (chosen ? 'selected' : '') + '" data-agent="' + p.id + '" aria-pressed="' + chosen + '">' +
       '<div class="agent-top">' + avatar(p) + '<span class="tick">' + (chosen ? '✓' : '') + '</span></div>' +
       '<div class="agent-name">' + esc(p.name) + '</div><div class="model">' + esc(p.model || 'Custom model') + '</div>' +
-      '<div class="agent-status"><span class="status-dot ' + (ready ? 'on' : '') + '"></span>' + (demo && ready ? 'Simulated' : ready ? (chosen ? 'Selected' : 'Available') : p.id === 'local' ? 'Click to set up' : p.enabled ? 'Connect API key' : 'Disabled') + '</div></button>';
+      '<div class="agent-status"><span class="status-dot ' + (ready ? 'on' : '') + '"></span>' + (demo && ready ? 'Simulated' : ready ? (chosen ? 'Selected' : 'Available') : isLocal(p.id) ? 'Click to set up' : p.enabled ? 'Connect API key' : 'Disabled') + '</div></button>';
   }).join('');
   return '<div class="section-head"><h2>Your team</h2><button class="link-btn" id="manage">Manage providers ↗</button></div><div class="team">' + cards + '</div>';
 }
@@ -200,34 +201,47 @@ function toggleDemo() {
   if (running) return;
   demo = !demo; chooseDefaults(); render();
 }
+function providerRow(p) {
+  return     '<div class="provider-setting" data-provider="' + p.id + '"><div class="setting-heading"><span>' + esc(p.name) + '</span><label class="check"><input type="checkbox" class="enabled" ' + (p.enabled ? 'checked' : '') + '> Enabled</label></div>' +
+    (isLocal(p.id) ?
+      '<p class="muted">Runs a model on this computer with Ollama or LM Studio. No API key or fees. Install one, download a model, then choose Find models.</p>' +
+      '<div class="fields"><label>Model<input class="model-input" list="list-' + p.id + '" value="' + esc(p.model) + '" placeholder="Choose or type a model name"></label><datalist id="list-' + p.id + '"></datalist>' +
+      '<label>Server address<input class="base-input" value="' + esc(p.baseUrl || 'http://127.0.0.1:11434/v1') + '"></label></div>' +
+      '<button type="button" class="outline find-local">Find models</button> <span role="status" class="muted local-status"></span>' :
+    '<div class="fields"><label>Model ID<input class="model-input" value="' + esc(p.model) + '" placeholder="Model ID"></label><label>API key<input class="key-input" type="password" autocomplete="off" placeholder="' + (p.hasKey ? 'Saved · leave blank to keep' : 'Enter API key') + '"></label></div>') +
+    (p.id === 'custom' ? '<label style="margin-top:9px">HTTPS API base URL<input class="base-input" value="' + esc(p.baseUrl) + '" placeholder="https://example.com/v1"></label>' : '') +
+    '<div class="setting-tools">' + (p.id !== 'custom' && !isLocal(p.id) ? '<button type="button" class="text-link" data-doc="' + p.id + '">Get API key ↗</button>' : '') +
+    (p.hasKey ? '<label class="check"><input type="checkbox" class="clear-key"> Remove saved key</label>' : '') +
+    (isLocal(p.id) && p.id !== 'local' ? '<button type="button" class="text-link remove-local">Remove this model</button>' : '') + '</div></div>';
+}
 function openSettings() {
   if (running) return;
   $('settings-error').textContent = '';
-  $('provider-settings').innerHTML = state.providers.map(p =>
-    '<div class="provider-setting" data-provider="' + p.id + '"><div class="setting-heading"><span>' + esc(p.name) + '</span><label class="check"><input type="checkbox" class="enabled" ' + (p.enabled ? 'checked' : '') + '> Enabled</label></div>' +
-    (p.id === 'local' ?
-      '<p class="muted">Runs a model on this computer with Ollama or LM Studio. No API key or fees. Install one, download a model, then choose Find models.</p>' +
-      '<div class="fields"><label>Model<input class="model-input" list="local-list" value="' + esc(p.model) + '" placeholder="Choose or type a model name"></label><datalist id="local-list"></datalist>' +
-      '<label>Server address<input class="base-input" value="' + esc(p.baseUrl || 'http://127.0.0.1:11434/v1') + '"></label></div>' +
-      '<button type="button" class="outline" id="find-local">Find models</button> <span id="local-status" role="status" class="muted"></span>' :
-    '<div class="fields"><label>Model ID<input class="model-input" value="' + esc(p.model) + '" placeholder="Model ID"></label><label>API key<input class="key-input" type="password" autocomplete="off" placeholder="' + (p.hasKey ? 'Saved · leave blank to keep' : 'Enter API key') + '"></label></div>') +
-    (p.id === 'custom' ? '<label style="margin-top:9px">HTTPS API base URL<input class="base-input" value="' + esc(p.baseUrl) + '" placeholder="https://example.com/v1"></label>' : '') +
-    '<div class="setting-tools">' + (!['custom','local'].includes(p.id) ? '<button type="button" class="text-link" data-doc="' + p.id + '">Get API key ↗</button>' : '') +
-    (p.hasKey ? '<label class="check"><input type="checkbox" class="clear-key"> Remove saved key</label>' : '') + '</div></div>'
-  ).join('');
+  $('provider-settings').innerHTML = state.providers.map(providerRow).join('') +
+    '<button type="button" class="outline" id="add-local">＋ Add another local model</button>';
   $('lead').innerHTML = state.providers.map(p => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('');
   $('lead').value = state.leadId; $('review').checked = state.review;
   $('instructions').value = state.instructions || '';
   document.querySelectorAll('[data-doc]').forEach(b => b.onclick = () => window.relay.docs(b.dataset.doc));
-  $('find-local').onclick = async () => {
-    const box = $('find-local').closest('[data-provider]'), status = $('local-status');
-    status.textContent = 'Looking…';
-    try {
-      const models = await window.relay.localModels(box.querySelector('.base-input').value);
-      $('local-list').innerHTML = models.map(m => '<option value="' + esc(m) + '"></option>').join('');
-      if (models.length) { box.querySelector('.model-input').value = models[0]; box.querySelector('.enabled').checked = true; }
-      status.textContent = models.length ? 'Found: ' + models.join(', ') + '. Save settings to use it.' : 'Server is running but has no models. Download one first.';
-    } catch (e) { status.textContent = e.message.replace(/^Error invoking remote method [^:]+: (Error: )?/, ''); }
+  $('provider-settings').onclick = async e => {
+    const box = e.target.closest('[data-provider]');
+    if (e.target.closest('#add-local')) {
+      const ids = [...document.querySelectorAll('[data-provider]')].map(el => el.dataset.provider);
+      if (ids.filter(isLocal).length >= 6) { toast('You can add up to 6 local models.'); return; }
+      let n = 2; while (ids.includes('local-' + n)) n++;
+      $('add-local').insertAdjacentHTML('beforebegin', providerRow({ id: 'local-' + n, name: 'Local model ' + n, model: '', baseUrl: '', enabled: true }));
+    } else if (e.target.closest('.remove-local')) box.remove();
+    else if (e.target.closest('.find-local')) {
+      const status = box.querySelector('.local-status');
+      status.textContent = 'Looking…';
+      try {
+        const models = await window.relay.localModels(box.querySelector('.base-input').value);
+        box.querySelector('datalist').innerHTML = models.map(m => '<option value="' + esc(m) + '"></option>').join('');
+        const input = box.querySelector('.model-input');
+        if (models.length && !input.value) { input.value = models[0]; box.querySelector('.enabled').checked = true; }
+        status.textContent = models.length ? 'Found: ' + models.join(', ') + '. Clear the Model box to see them all, then save.' : 'Server is running but has no models. Download one first.';
+      } catch (err) { status.textContent = err.message.replace(/^Error invoking remote method [^:]+: (Error: )?/, ''); }
+    }
   };
   $('settings-dialog').showModal();
 }

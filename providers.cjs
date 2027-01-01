@@ -14,7 +14,8 @@ function localBase(value) {
     throw new Error('A local model address must be on this computer, for example ' + LOCAL_URL);
   return u.href.replace(/\/$/, '');
 }
-const isReady = p => !!(p.model && (p.id === 'local' || p.key));
+const isLocal = id => /^local(-\d+)?$/.test(id); // local, local-2, local-3...
+const isReady = p => !!(p.model && (isLocal(p.id) || p.key));
 async function listLocalModels(baseUrl, fetcher = fetch) {
   const base = localBase(baseUrl);
   let response;
@@ -50,7 +51,7 @@ function buildRequest(provider, instruction, content) {
     url = base.href.replace(/\/$/, '') + '/chat/completions';
     headers.Authorization = 'Bearer ' + key;
     body = { model, messages: [{ role: 'system', content: instruction }, { role: 'user', content }], max_tokens: maxTokens };
-  } else if (id === 'local') {
+  } else if (isLocal(id)) {
     url = localBase(provider.baseUrl) + '/chat/completions';
     body = { model, messages: [{ role: 'system', content: instruction }, { role: 'user', content }], max_tokens: maxTokens };
   } else throw new Error('Unknown provider.');
@@ -75,7 +76,7 @@ async function ask(provider, instruction, content, signal, fetcher = fetch, onUs
   let response;
   try { response = await fetcher(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal, redirect: 'error' }); }
   catch (e) {
-    if (provider.id === 'local' && !signal?.aborted) throw new Error('Could not reach the local model. Check that Ollama or LM Studio is running.');
+    if (isLocal(provider.id) && !signal?.aborted) throw new Error('Could not reach the local model. Check that Ollama or LM Studio is running.');
     throw e;
   }
   if (!response.ok) {
@@ -169,4 +170,4 @@ async function collaborate({ providers, leadId, prompt, history, review, instruc
   return { drafts, reviews, final: final.error ? null : final, error: final.error || null };
 }
 
-module.exports = { isReady, listLocalModels, DEFAULTS, buildRequest, extractText, extractUsage, ask, collaborate };
+module.exports = { isLocal, isReady, listLocalModels, DEFAULTS, buildRequest, extractText, extractUsage, ask, collaborate };

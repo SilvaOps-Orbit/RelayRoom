@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { isLocal } = require('./providers.cjs');
 const PRESETS = {
   'Software project': ['Plan architecture', 'Implement feature', 'Review and test'],
   'Roblox game': ['Design game systems', 'Implement Luau scripts', 'Playtest and review'],
@@ -60,7 +61,7 @@ function usageLedger(project) {
   return {
     reserve(provider, input) {
       const price = project.prices[provider.id] || {};
-      const free = provider.id === 'local'; // runs on this device, so no cost
+      const free = isLocal(provider.id); // runs on this device, so no cost
       const known = free || Number.isFinite(price.input) && price.input > 0 && Number.isFinite(price.output) && price.output > 0;
       if (!known && project.budget > 0) throw new Error('Set input and output prices for ' + provider.name + ' before using a budget.');
       const estimate = known && !free ? (Buffer.byteLength(input, 'utf8') * price.input + (provider.maxOutputTokens || 3000) * price.output) / 1000000 : 0;
@@ -85,7 +86,7 @@ function routeProviders(providers, prompt, p) {
     /\b(research|source|evidence)\b/i.test(prompt) ? 'Researcher' : 'Generalist';
   const score = a => {
     const price = p.prices[a.id] || {};
-    const cost = a.id === 'local' ? 0 : price.input > 0 && price.output > 0 ? price.input + price.output : Infinity;
+    const cost = isLocal(a.id) ? 0 : price.input > 0 && price.output > 0 ? price.input + price.output : Infinity;
     return { fit: p.roles[a.id] === desired ? 0 : p.roles[a.id] === 'Generalist' ? 1 : 2, cost };
   };
   const ranked = [...providers].sort((a,b) => score(a).fit - score(b).fit || score(a).cost - score(b).cost || 0);
