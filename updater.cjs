@@ -86,10 +86,15 @@ function registerUpdater({ app, handle, getWin, isBusy, dialog }) {
       fs.copyFileSync(path.join(__dirname, 'install-update.ps1'), helper);
       fs.writeFileSync(plan, JSON.stringify({ parentId: process.pid, installDir, packageFile: file, sha256: manifest.sha256,
         version: manifest.version, relaunch, logFile: path.join(dir, 'install-' + id + '.log') }), { flag: 'wx', mode: 0o600 });
+      // PowerShell started with detached:true can exit without running the script.
+      // A short-lived launcher starts the installer in its own process instead.
+      const launch = "$ErrorActionPreference = 'Stop'; Start-Process powershell.exe -WindowStyle Hidden -ArgumentList " +
+        "('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{0}\" -Plan \"{1}\"' -f $env:RELAY_HELPER, $env:RELAY_PLAN)";
       await new Promise((resolve, reject) => {
-        const child = spawn('powershell.exe', ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',helper,'-Plan',plan],
-          { detached: true, windowsHide: true, stdio: 'ignore', cwd: dir });
-        child.once('error', reject); child.once('spawn', () => { child.unref(); resolve(); });
+        const child = spawn('powershell.exe', ['-NoProfile','-NonInteractive','-Command', launch],
+          { windowsHide: true, stdio: 'ignore', cwd: dir, env: { ...process.env, RELAY_HELPER: helper, RELAY_PLAN: plan } });
+        child.once('error', reject);
+        child.once('exit', code => code === 0 ? resolve() : reject(new Error('Could not start the update installer.')));
       });
   }
   handle('update-install', async () => {
